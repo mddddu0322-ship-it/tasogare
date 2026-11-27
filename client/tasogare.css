@@ -2736,10 +2736,21 @@ body[data-view="vocab"] .folio { max-width: 760px; padding-top: 34px; padding-bo
 
 /* Unified Song-style typography, including interface controls. PDF geometry is unchanged. */
 :root {
-  --font-song: 'Cormorant Garamond', 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', 'Noto Serif CJK SC', SimSun, STSong, 'FangSong', serif;
+  --font-song: 'Cormorant Garamond', 'FZFSK--GBK1-0', 'FZFangSong-Z02', 'FZFSK--GB1-0', '方正仿宋_GBK', '方正仿宋_GB2312', '方正仿宋简体', '方正仿宋', 'STFangsong', 'FangSong', 'Zhuque Fangsong', 'Songti SC', 'Noto Serif SC', serif;
   --font-display: var(--font-song);
   --font-reading: var(--font-song);
   --font-mono: var(--font-song);
   --font-ui: var(--font-song);
 }
 body, button, input, textarea, select { font-family: var(--font-song); }
+
+/* Keep pale green branding readable over the dusk landscape in night mode. */
+.night-mode .shelf-hero::after {
+  background: linear-gradient(90deg, rgba(24,32,26,.94) 0%, rgba(28,37,30,.83) 45%, rgba(29,38,31,.52) 100%), linear-gradient(0deg, rgba(32,31,27,.35), transparent 48%);
+}
+.night-mode .shelf-hero-image { filter: saturate(.65) brightness(.85); }
+.night-mode .shelf-hero .brand-title { color: #e1edcf; text-shadow: none; }
+.night-mode .shelf-hero .brand-title i,
+.night-mode .shelf-hero .brand-note,
+.night-mode .shelf-hero .brand-eyebrow { color: #d2dfc2; }
+.night-mode .shelf-hero .brand-rule { background: #b5c6a4; }
