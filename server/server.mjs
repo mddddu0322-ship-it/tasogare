@@ -689,6 +689,16 @@ function safeEqual(a, b) {
 }
 
 if (AUTH_KEY) {
+  const loginPage = (failed = false) => '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>黄昏 · 私人书库</title><style>body{margin:0;background:#f3f2ec;color:#283b30;font:16px system-ui;display:grid;min-height:100svh;place-items:center}main{box-sizing:border-box;width:min(88vw,400px);padding:32px;border-radius:18px;background:#fff;box-shadow:0 8px 40px #243b3012}h1{font-size:28px;margin:0 0 8px}p{color:#65756b}label{display:block;margin-top:25px}input,button{box-sizing:border-box;width:100%;font:inherit;padding:13px;border-radius:9px;margin-top:10px}input{border:1px solid #bfc9bf}button{background:#315b45;color:white;border:0;cursor:pointer}.error{color:#a13a36}</style><main><h1>黄昏</h1><p>私人共读书库</p><form method="post" action="/login"><label for="password">书库访问密码</label><input id="password" name="access_key" type="password" required autocomplete="current-password" maxlength="256">'+(failed?'<p class="error">密码不正确，请重试。</p>':'')+'<button type="submit">进入书库</button></form></main></html>';
+  const loginHeaders = (res) => res.set({"Cache-Control":"no-store","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"});
+  app.get("/login", (_req,res) => loginHeaders(res).type("html").send(loginPage()));
+  app.post("/login", express.urlencoded({extended:false,limit:"4kb"}), (req,res) => {
+    loginHeaders(res);
+    if (req.headers.origin && req.headers.origin !== process.env.PUBLIC_BASE_URL) return res.status(403).send("Forbidden");
+    if (typeof req.body?.access_key !== "string" || !safeEqual(req.body.access_key, AUTH_KEY)) return res.status(401).type("html").send(loginPage(true));
+    res.set("Set-Cookie", `tasogare_auth=${AUTH_COOKIE}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax`);
+    return res.redirect(303,"/");
+  });
   app.use((req, res, next) => {
     if (req.path === "/health" || req.path.startsWith("/mcp") ||
         req.path.startsWith("/.well-known") ||
@@ -709,6 +719,7 @@ if (AUTH_KEY) {
         `tasogare_auth=${AUTH_COOKIE}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax`);
       return res.redirect(303, req.path);
     }
+    if (req.method === "GET" && !req.path.startsWith("/api/") && req.accepts("html")) return res.redirect(303, "/login");
     return res.status(401).json({ error: "unauthorized" });
   });
 }
