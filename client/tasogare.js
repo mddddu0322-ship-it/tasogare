@@ -18,14 +18,9 @@ const SVG = {
   pencil: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M11.5 2.5l2 2L5 13H3v-2l8.5-8.5z"/></svg>',
 };
 
-// 克先生在页面上的显示名：?kieran=Claude 可临时改（展示用），记进 localStorage；数据里的 author 永远是「克先生」
-const KIERAN_LABEL = (() => {
-  try {
-    const q = new URLSearchParams(location.search).get('kieran');
-    if (q) localStorage.setItem('tasogare-kieran-label', q);
-    return localStorage.getItem('tasogare-kieran-label') || '克先生';
-  } catch (_) { return '克先生'; }
-})();
+// Display labels are independent from legacy stored author IDs.
+const KIERAN_LABEL = 'ChatGPT';
+const READER_LABEL = '我';
 
 let state = {
   view: 'shelf',
@@ -601,7 +596,7 @@ function closeAnnotPanel() {
 
 // 摇铃：她想聊这条 → tasogare 推 bell 事件 → 克先生的心跳信封+快拍，他会主动来 chat
 function bellBtnHtml(annotId, styleStr) {
-  return '<button class="annot-panel-item-bell" data-id="' + esc(annotId) + '" title="喊克先生来看这条"' +
+  return '<button class="annot-panel-item-bell" data-id="' + esc(annotId) + '" title="邀请 ChatGPT 共读"' +
     (styleStr ? ' style="' + styleStr + '"' : '') + '>' + SVG.bell + '</button>';
 }
 
@@ -614,8 +609,8 @@ async function ringBell(annotId, btn) {
     });
     if (r && r.ok) {
       btn.classList.add('rung');
-      btn.title = '克先生会来';
-      setTimeout(() => { btn.classList.remove('rung'); btn.title = '喊克先生来看这条'; }, 3000);
+      btn.title = '已发送共读邀请';
+      setTimeout(() => { btn.classList.remove('rung'); btn.title = '邀请 ChatGPT 共读'; }, 3000);
     }
   } catch (e) { /* 端点不在/网络抖动：铃不响就是不响，别炸面板 */ }
 }
@@ -624,7 +619,7 @@ function renderNoteWithReplies(note, allNotes, hlText, depth) {
   depth = depth || 0;
   const isKieran = note.author === '克先生';
   const color = isKieran ? 'amber' : 'jade';
-  const author = isKieran ? KIERAN_LABEL : '音音';
+  const author = isKieran ? KIERAN_LABEL : READER_LABEL;
   const dateStr = note.created_at ? note.created_at.substring(0, 10) : '';
   const canDelete = !isKieran;
   const delBtn = canDelete
@@ -685,7 +680,7 @@ function renderAnnotPanel() {
   for (const hl of highlights) {
     const isKieran = hl.author === '克先生';
     const colorClass = isKieran ? 'amber' : 'jade';
-    const authorName = isKieran ? KIERAN_LABEL : '音音';
+    const authorName = isKieran ? KIERAN_LABEL : READER_LABEL;
     const dateStr = hl.created_at ? hl.created_at.substring(0, 10) : '';
     const canDelete = !isKieran;
     const delBtn = canDelete
@@ -722,7 +717,7 @@ function renderAnnotPanel() {
   for (const a of standaloneNotes) {
     const isKieran = a.author === '克先生';
     const colorClass = isKieran ? 'amber' : 'jade';
-    const authorName = isKieran ? KIERAN_LABEL : '音音';
+    const authorName = isKieran ? KIERAN_LABEL : READER_LABEL;
     const dateStr = a.created_at ? a.created_at.substring(0, 10) : '';
     const canDelete = !isKieran;
     const delBtn = canDelete
@@ -1196,7 +1191,7 @@ function renderDetail() {
       </div>
       <div class="progress-row">
         <div class="progress-row-header">
-          <span class="progress-label">音音</span>
+          <span class="progress-label">${READER_LABEL}</span>
           <span class="progress-pct jade">p.${currentPage} · ${myPct}%</span>
         </div>
         <div class="bar-gauge"><div class="bar-gauge-fill jade" style="width:${myPct}%"></div></div>
@@ -1270,7 +1265,7 @@ function renderDetailGrouped(items) {
   for (const hl of highlights) {
     const isKieran = hl.author === '克先生';
     const colorVar = isKieran ? 'accent' : 'jade';
-    const authorName = isKieran ? KIERAN_LABEL : '音音';
+    const authorName = isKieran ? KIERAN_LABEL : READER_LABEL;
     const dateStr = hl.created_at ? hl.created_at.substring(0, 10) : '';
     const children = linkedNotes[hl.id] || [];
     const directChildren = children.filter(n => !children.some(p => p.id === n.reply_to));
@@ -1307,7 +1302,7 @@ function renderDetailReply(note, allNotes, hlText, depth) {
 
   let html = `<div style="border-top:0.5px solid var(--border-soft);padding:4px 0;${indent}">
     <div class="annot-row-header" style="margin-bottom:2px">
-      <span class="annot-row-author ${authorClass}">${replyIcon}${isKieran ? KIERAN_LABEL : '音音'}</span>
+      <span class="annot-row-author ${authorClass}">${replyIcon}${isKieran ? KIERAN_LABEL : READER_LABEL}</span>
       ${dateStr ? '<span class="annot-row-date">' + dateStr + '</span>' : ''}
     </div>
     <div class="annot-row-note">${esc(displayText)}</div>
@@ -1321,7 +1316,7 @@ function renderDetailReply(note, allNotes, hlText, depth) {
 function renderDetailAnnot(a, isLinked, parentHlText) {
   const isKieran = a.author === '克先生';
   const colorVar = isKieran ? 'accent' : 'jade';
-  const authorName = isKieran ? KIERAN_LABEL : '音音';
+  const authorName = isKieran ? KIERAN_LABEL : READER_LABEL;
   const dateStr = a.created_at ? a.created_at.substring(0, 10) : '';
 
   let bodyHtml = '';
@@ -1535,7 +1530,7 @@ function renderMarginNotes(pid) {
     const text = hl && hl.text ? cleanNoteText(n.text, hl.text) : n.text;
     const replies = sorted.filter(r => r.reply_to === n.id);
     return `<div class="margin-note ${isKieran ? 'kieran' : 'jade'}${depth ? ' reply' : ''}" data-aid="${esc(n.id)}" onclick="openAnnotPanel(${pid}, null, '${esc(n.id)}')">` +
-      `<span class="margin-note-author">${isKieran ? KIERAN_LABEL : '音音'}</span>` +
+      `<span class="margin-note-author">${isKieran ? KIERAN_LABEL : READER_LABEL}</span>` +
       `<span class="margin-note-text">${esc(text)}</span></div>` +
       replies.map(r => renderOne(r, depth + 1)).join('');
   };
@@ -1683,7 +1678,7 @@ function renderAnnotationsOverview() {
       ${filterBtn('全部', null)}
       ${filterBtn('划线', 'highlight')}
       ${filterBtn('批注', 'note')}
-      ${filterBtn('音音', 'yinyin')}
+      ${filterBtn(READER_LABEL, 'yinyin')}
       ${filterBtn(KIERAN_LABEL, 'kieran')}
     </div>
     ${sortedPids.length === 0
@@ -1707,7 +1702,7 @@ function renderAnnotationsOverview() {
         for (const hl of highlights) {
           const isKieran = hl.author === '克先生';
           const colorVar = isKieran ? 'accent' : 'jade';
-          const authorName = isKieran ? KIERAN_LABEL : '音音';
+          const authorName = isKieran ? KIERAN_LABEL : READER_LABEL;
           const children = linkedMap[hl.id] || [];
           const directChildren = children.filter(n => !children.some(p => p.id === n.reply_to));
           let notesHtml = '';
@@ -1716,12 +1711,12 @@ function renderAnnotationsOverview() {
             const cleaned = cleanNoteText(n.text || '', hl.text || '');
             const replies = items.filter(r => r.reply_to === n.id);
             notesHtml += '<div style="border-top:0.5px solid var(--border-soft);padding:4px 0">';
-            notesHtml += '<div class="overview-annot-author" style="color:var(--' + (nKieran?'accent':'jade') + ')">' + (nKieran ? KIERAN_LABEL : '音音') + '</div>';
+            notesHtml += '<div class="overview-annot-author" style="color:var(--' + (nKieran?'accent':'jade') + ')">' + (nKieran ? KIERAN_LABEL : READER_LABEL) + '</div>';
             notesHtml += '<div class="overview-annot-text">' + esc(cleaned) + '</div></div>';
             for (const r of replies) {
               const rKieran = r.author === '克先生';
               notesHtml += '<div style="border-top:0.5px solid var(--border-soft);padding:4px 0 4px 12px">';
-              notesHtml += '<div class="overview-annot-author" style="color:var(--' + (rKieran?'accent':'jade') + ')"><span style="font-size:8px;color:var(--ink4);margin-right:3px">&#8617;</span>' + (rKieran ? KIERAN_LABEL : '音音') + '</div>';
+              notesHtml += '<div class="overview-annot-author" style="color:var(--' + (rKieran?'accent':'jade') + ')"><span style="font-size:8px;color:var(--ink4);margin-right:3px">&#8617;</span>' + (rKieran ? KIERAN_LABEL : READER_LABEL) + '</div>';
               notesHtml += '<div class="overview-annot-text">' + esc(r.text || '') + '</div></div>';
             }
           }
@@ -1735,7 +1730,7 @@ function renderAnnotationsOverview() {
         for (const n of standaloneNotes) {
           const nKieran = n.author === '克先生';
           const nColor = nKieran ? 'accent' : 'jade';
-          const nAuthor = nKieran ? KIERAN_LABEL : '音音';
+          const nAuthor = nKieran ? KIERAN_LABEL : READER_LABEL;
           inner += '<div class="overview-annot ' + (nKieran?'kieran':'user') + '">';
           inner += '<div class="overview-annot-author" style="color:var(--' + nColor + ')">' + nAuthor + '</div>';
           inner += '<div class="overview-annot-text">' + esc(n.text || '') + '</div></div>';
