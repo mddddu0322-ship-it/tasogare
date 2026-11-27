@@ -223,6 +223,16 @@ function pageSnippet(text, quote, radius = 120) {
   return (start > 0 ? "..." : "") + source.slice(start, end) + (end < source.length ? "..." : "");
 }
 
+// Preserve stored author IDs for existing annotations and event filters.
+function authorId(value) {
+  if (value === '我' || value === 'reader' || value === '用户') return '音音';
+  if (value === 'ChatGPT' || value === 'assistant' || value === 'AI') return '克先生';
+  return value;
+}
+function authorLabel(value) {
+  return value === '克先生' ? 'ChatGPT' : value === '音音' ? '我' : value;
+}
+
 function loadBook(id) {
   const p = bookPath(id);
   if (!existsSync(p)) return null;
@@ -398,13 +408,13 @@ function createMcp() {
 
   server.tool("read_annotations", "读取批注", {
     book_id: z.string().describe("书籍ID"),
-    author: z.string().optional().describe("筛选作者: 音音 或 克先生"),
+    author: z.string().optional().describe("筛选作者: 我 或 ChatGPT（也支持 reader / assistant）"),
     context_size: z.number().optional().describe("上下文段落数，默认3"),
   }, async ({ book_id, author, context_size }) => {
     const book = loadBook(book_id);
     if (!book) return { content: [{ type: "text", text: "找不到这本书。" }] };
     let annots = book.annotations || [];
-    if (author) annots = annots.filter(a => a.author === author);
+    if (author) annots = annots.filter(a => a.author === authorId(author));
     if (annots.length === 0) return { content: [{ type: "text", text: "暂无批注。" }] };
 
     const ctx = context_size || 3;
@@ -413,7 +423,7 @@ function createMcp() {
       if (annotationMode(a) === "fidelity") {
         const pageText = getFidelityPageText(book, a.pdf_page);
         const body = a.type === "highlight" ? `📌 「${a.quote}」` : `💬 ${a.text}\n  原文: 「${a.quote}」`;
-        return `--- 批注 ${a.id} (${a.author}) ---\n` +
+        return `--- 批注 ${a.id} (${authorLabel(a.author)}) ---\n` +
           `PDF 页 [p.${a.pdf_page}]: ${pageSnippet(pageText, a.quote)}\n` +
           `${body}${replyInfo}`;
       }
@@ -422,7 +432,7 @@ function createMcp() {
       const paraIdx = paragraphs.findIndex(p => p.id === a.paragraph_id);
       const before = paraIdx >= 0 ? paragraphs.slice(Math.max(0, paraIdx - ctx), paraIdx).map(p => `  [§${p.id}] ${p.text}`).join("\n") : "";
       const after = paraIdx >= 0 ? paragraphs.slice(paraIdx + 1, paraIdx + 1 + ctx).map(p => `  [§${p.id}] ${p.text}`).join("\n") : "";
-      return `--- 批注 ${a.id} (${a.author}) ---\n` +
+      return `--- 批注 ${a.id} (${authorLabel(a.author)}) ---\n` +
         `段落 [§${a.paragraph_id}]: ${para?.text || "(段落已删除)"}\n` +
         `${a.type === "highlight" ? "📌 仅划线" : `💬 ${a.text}`}${replyInfo}\n` +
         `上文:\n${before}\n下文:\n${after}`;
@@ -430,7 +440,7 @@ function createMcp() {
     return { content: [{ type: "text", text }] };
   });
 
-  server.tool("write_comment", "克先生写评论", {
+  server.tool("write_comment", "ChatGPT 写评论", {
     book_id: z.string().describe("书籍ID"),
     paragraph_id: z.number().optional().describe("段落编号（reflow 书）"),
     pdf_page: z.number().optional().describe("PDF 页码（fidelity 书）"),
@@ -496,7 +506,7 @@ function createMcp() {
     });
   });
 
-  server.tool("highlight_text", "克先生画荧光笔高亮", {
+  server.tool("highlight_text", "ChatGPT 画荧光笔高亮", {
     book_id: z.string().describe("书籍ID"),
     paragraph_id: z.number().optional().describe("段落编号（reflow 书）"),
     text: z.string().optional().describe("要高亮的原文片段（reflow 书，或 fidelity quote 的兼容别名）"),
@@ -601,7 +611,7 @@ function createMcp() {
     return { content: [{ type: "text", text }] };
   });
 
-  server.tool("annotate_vocab", "克先生给生词写注解（词义/例句/词源）", {
+  server.tool("annotate_vocab", "ChatGPT 给生词写注解（词义/例句/词源）", {
     book_id: z.string().describe("书籍ID"),
     vocab_id: z.string().describe("生词ID"),
     note: z.string().describe("注解内容"),
@@ -620,7 +630,7 @@ function createMcp() {
 
   server.tool("recent_activity", "最近的划线/批注/生词动态（共读追进度用）", {
     hours: z.number().optional().describe("时间窗口小时数,默认24"),
-    author: z.string().optional().describe("筛选作者: 音音 或 克先生"),
+    author: z.string().optional().describe("筛选作者: 我 或 ChatGPT（也支持 reader / assistant）"),
   }, async ({ hours, author }) => {
     const cutoff = Date.now() - (hours || 24) * 3600 * 1000;
     const now = new Date();
@@ -629,8 +639,8 @@ function createMcp() {
       const book = loadBook(meta.id);
       if (!book) continue;
       let annots = (book.annotations || []).filter(a => new Date(a.created_at).getTime() >= cutoff);
-      if (author) annots = annots.filter(a => a.author === author);
-      const vocab = author && author !== "音音" ? [] : (book.vocab || []).filter(v => new Date(v.created_at).getTime() >= cutoff);
+      if (author) annots = annots.filter(a => a.author === authorId(author));
+      const vocab = author && authorId(author) !== "音音" ? [] : (book.vocab || []).filter(v => new Date(v.created_at).getTime() >= cutoff);
       if (!annots.length && !vocab.length) continue;
       const lines = [`《${book.title}》(ID: ${book.id})`];
       for (const a of annots) {
@@ -638,15 +648,15 @@ function createMcp() {
         if (annotationMode(a) === "fidelity") {
           const label = `[p.${a.pdf_page}]`;
           if (a.type === "highlight") {
-            lines.push(`  📌 ${a.author} 划线 ${label}:「${a.quote || a.text}」${age}`);
+            lines.push(`  📌 ${authorLabel(a.author)} 划线 ${label}:「${a.quote || a.text}」${age}`);
           } else {
-            lines.push(`  💬 ${a.author} 批注 ${label}: ${a.text}${age}${a.quote ? `\n     原文: ${a.quote}` : ""}`);
+            lines.push(`  💬 ${authorLabel(a.author)} 批注 ${label}: ${a.text}${age}${a.quote ? `\n     原文: ${a.quote}` : ""}`);
           }
         } else if (a.type === "highlight") {
-          lines.push(`  📌 ${a.author} 划线 [§${a.paragraph_id}]:「${a.text}」${age}`);
+          lines.push(`  📌 ${authorLabel(a.author)} 划线 [§${a.paragraph_id}]:「${a.text}」${age}`);
         } else {
           const para = (book.paragraphs || []).find(p => p.id === a.paragraph_id);
-          lines.push(`  💬 ${a.author} 批注 [§${a.paragraph_id}]: ${a.text}${age}${para ? `\n     原文: ${para.text.slice(0, 100)}` : ""}`);
+          lines.push(`  💬 ${authorLabel(a.author)} 批注 [§${a.paragraph_id}]: ${a.text}${age}${para ? `\n     原文: ${para.text.slice(0, 100)}` : ""}`);
         }
       }
       for (const v of vocab) lines.push(`  📖 生词「${v.word}」${v.note ? ` — ${v.note}` : ""}${activityTimeLabel(v.created_at, now)}`);
