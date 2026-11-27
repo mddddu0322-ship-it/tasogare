@@ -226,11 +226,11 @@ function pageSnippet(text, quote, radius = 120) {
 // Preserve stored author IDs for existing annotations and event filters.
 function authorId(value) {
   if (value === '我' || value === 'reader' || value === '用户') return '音音';
-  if (value === 'ChatGPT' || value === 'assistant' || value === 'AI') return '克先生';
+  if (value === '哥哥' || value === 'ChatGPT' || value === 'assistant' || value === 'AI') return '克先生';
   return value;
 }
 function authorLabel(value) {
-  return value === '克先生' ? 'ChatGPT' : value === '音音' ? '我' : value;
+  return value === '克先生' ? '哥哥' : value === '音音' ? '我' : value;
 }
 
 function loadBook(id) {
@@ -408,7 +408,7 @@ function createMcp() {
 
   server.tool("read_annotations", "读取批注", {
     book_id: z.string().describe("书籍ID"),
-    author: z.string().optional().describe("筛选作者: 我 或 ChatGPT（也支持 reader / assistant）"),
+    author: z.string().optional().describe("筛选作者: 我 或 哥哥（也支持 reader / assistant）"),
     context_size: z.number().optional().describe("上下文段落数，默认3"),
   }, async ({ book_id, author, context_size }) => {
     const book = loadBook(book_id);
@@ -630,7 +630,7 @@ function createMcp() {
 
   server.tool("recent_activity", "最近的划线/批注/生词动态（共读追进度用）", {
     hours: z.number().optional().describe("时间窗口小时数,默认24"),
-    author: z.string().optional().describe("筛选作者: 我 或 ChatGPT（也支持 reader / assistant）"),
+    author: z.string().optional().describe("筛选作者: 我 或 哥哥（也支持 reader / assistant）"),
   }, async ({ hours, author }) => {
     const cutoff = Date.now() - (hours || 24) * 3600 * 1000;
     const now = new Date();
