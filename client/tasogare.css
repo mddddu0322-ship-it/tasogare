@@ -2733,3 +2733,13 @@ body[data-view="vocab"] .folio { max-width: 760px; padding-top: 34px; padding-bo
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Unified Song-style typography, including interface controls. PDF geometry is unchanged. */
+:root {
+  --font-song: 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', 'Noto Serif CJK SC', SimSun, STSong, 'FangSong', serif;
+  --font-display: var(--font-song);
+  --font-reading: var(--font-song);
+  --font-mono: var(--font-song);
+  --font-ui: var(--font-song);
+}
+body, button, input, textarea, select { font-family: var(--font-song); }
