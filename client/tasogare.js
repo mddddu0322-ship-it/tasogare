@@ -101,6 +101,101 @@ async function api(path, opts = {}) {
   return res.json();
 }
 
+// ===== READING SESSION =====
+const SESSION_KEY = 'tasogare-session-v2';
+const positionKey = id => 'tasogare-position-v2:' + id;
+function readStored(key) {
+  try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
+}
+function writeStored(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+}
+function getPosition(book) {
+  const local = readStored(positionKey(book.id));
+  const remote = book.progress || {};
+  const total = Math.max(1, book.page_count || 1);
+  const valid = p => Number.isInteger(p) && p >= 1 && p <= total;
+  const serverPage = valid(remote.page) ? remote.page : 1;
+  const localNewer = local && valid(local.page) && local.pending &&
+    local.updatedAt >= (Date.parse(remote.updated_at) || 0);
+  const page = localNewer ? local.page : serverPage;
+  return { page, scroll: local?.page === page ? Math.max(0, Number(local.scroll) || 0) : 0 };
+}
+function rememberView() {
+  if (state.loading) return;
+  if (state.view === 'reading' && state.currentBook) {
+    writeStored(SESSION_KEY, { view: 'reading', id: state.currentBook.id });
+  } else if (state.view === 'detail' && state.detailBook) {
+    writeStored(SESSION_KEY, { view: 'detail', id: state.detailBook.id });
+  } else if (state.view === 'shelf') {
+    writeStored(SESSION_KEY, { view: 'shelf' });
+  }
+}
+let restoringScroll = false;
+function saveScroll() {
+  if (restoringScroll || state.loading || state.view !== 'reading' || !state.currentBook) return;
+  const key = positionKey(state.currentBook.id);
+  const saved = readStored(key);
+  if (saved?.page !== state.currentPage) return;
+  writeStored(key, { ...saved, scroll: Math.max(0, window.scrollY || 0) });
+}
+function restoreScroll(y) {
+  const id = state.currentBook?.id;
+  const page = state.currentPage;
+  restoringScroll = true;
+  const restore = () => {
+    if (state.view === 'reading' && state.currentBook?.id === id && state.currentPage === page) {
+      window.scrollTo({ top: y, behavior: 'instant' });
+    }
+  };
+  restore();
+  // PDF canvas may not have its final height until pdf.js finishes.
+  const finish = () => {
+    restore();
+    restoringScroll = false;
+    saveScroll();
+  };
+  if (isFid()) {
+    const stage = document.getElementById('fidWrap');
+    const obs = stage && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(restore) : null;
+    if (obs) obs.observe(stage);
+    setTimeout(() => { obs?.disconnect(); finish(); }, 1200);
+  } else {
+    requestAnimationFrame(finish);
+  }
+}
+async function savePageProgress(scroll = 0) {
+  const book = state.currentBook;
+  const page = state.currentPage;
+  const key = positionKey(book.id);
+  const previous = readStored(key);
+  const pending = book.progress?.page !== page || (previous?.page === page && previous.pending);
+  const saved = { page, scroll, updatedAt: pending ? Date.now() : (Date.parse(book.progress?.updated_at) || Date.now()), pending: !!pending };
+  writeStored(key, saved);
+  if (!pending) return;
+  try {
+    const progress = await api(`/books/${book.id}/progress`, {
+      method: 'PUT',
+      keepalive: true,
+      body: JSON.stringify({ page }),
+    });
+    book.progress = progress;
+    const current = readStored(key);
+    if (current?.page === page && current.updatedAt === saved.updatedAt) {
+      writeStored(key, { ...current, pending: false, updatedAt: Date.parse(progress.updated_at) || saved.updatedAt });
+    }
+  } catch (e) {
+    // Local checkpoint survives a refresh even if the server request fails.
+    console.warn('Reading progress will retry on reopen', e);
+  }
+}
+window.addEventListener('scroll', saveScroll, { passive: true });
+window.addEventListener('pagehide', saveScroll);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveScroll();
+  else liveMarginTick();
+});
+
 // ===== DATA LOADING =====
 async function loadBooks() {
   state.loading = true; render();
@@ -177,75 +272,81 @@ async function openDetail(id) {
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
-async function openBook(id) {
+async function openBook(id, jumpBookmark = false) {
+  saveScroll();
   state.loading = true; render();
-  const book = await api('/books/' + id);
-  state.currentBook = book;
-  if (book.mode === 'fidelity') {
-    // fidelity：书签/进度都是 PDF 页语义；有书签优先跳书签页（同 reflow 行为）
+  try {
+    const book = await api('/books/' + id);
+    const position = getPosition(book);
+    state.currentBook = book;
     const bmData = await api('/books/' + id + '/bookmarks');
     state.bookmark = bmData?.bookmark || null;
-    state.currentPage = Math.max(1, state.bookmark || book.progress?.page || 1);
-    state.paragraphs = [];
-    state.toc = [];
+    state.currentPage = position.page;
+    let scroll = position.scroll;
+    if (jumpBookmark && state.bookmark) {
+      if (book.mode === 'fidelity') {
+        state.currentPage = state.bookmark;
+      } else {
+        const data = await api('/books/' + id + '/page-for/' + state.bookmark);
+        state.currentPage = data?.page || position.page;
+      }
+      scroll = 0;
+    }
+    state.currentPage = Math.max(1, Math.min(book.page_count || 1, state.currentPage));
     state.annotations = (await api('/books/' + id + '/annotations')) || [];
     state.vocab = (await api('/books/' + id + '/vocab')) || [];
-    await loadPage();
+    state.toc = [];
+    await loadPage(scroll);
+    if (!isFid()) await loadToc();
     state.view = 'reading';
-    state.loading = false; render();
-    return;
-  }
-  const bmData = await api('/books/' + id + '/bookmarks');
-  const bmPara = bmData?.bookmark || null;
-  if (bmPara) {
-    const pageData = await api('/books/' + id + '/page-for/' + bmPara);
-    state.currentPage = pageData?.page || (book.progress?.page || 1);
-  } else {
-    state.currentPage = (book.progress?.page || 1) || 1;
-  }
-  if (state.currentPage < 1) state.currentPage = 1;
-  const annots = await api('/books/' + id + '/annotations');
-  state.annotations = annots || [];
-  state.bookmark = bmPara;
-  const vc = await api('/books/' + id + '/vocab');
-  state.vocab = vc || [];
-  await loadPage();
-  state.view = 'reading';
-  await loadToc();
-  state.loading = false; render();
-  if (state.bookmark) {
-    const bmEl = document.querySelector(`.paragraph[data-pid="${state.bookmark}"]`);
-    if (bmEl) setTimeout(() => bmEl.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100);
+    state.loading = false;
+    restoringScroll = true;
+    render();
+    restoreScroll(scroll);
+    if (jumpBookmark && state.bookmark && !isFid()) {
+      const bmEl = document.querySelector(`.paragraph[data-pid="${state.bookmark}"]`);
+      if (bmEl) setTimeout(() => bmEl.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100);
+    }
+  } catch (e) {
+    state.loading = false;
+    state.view = 'shelf';
+    await loadBooks();
+    throw e;
   }
 }
 
-async function loadPage() {
+async function loadPage(scroll = 0) {
   if (isFid()) {
-    // 正文由 pdf.js 画（render 后 fidelityMount），这里只走进度上报
     state.paragraphs = [];
     state.totalPages = state.currentBook.page_count || 0;
-    api(`/books/${state.currentBook.id}/progress`, {
-      method: 'PUT',
-      body: JSON.stringify({ page: state.currentPage }),
-    });
-    return;
+  } else {
+    const data = await api(`/books/${state.currentBook.id}/pages/${state.currentPage}`);
+    state.paragraphs = data.paragraphs;
+    state.totalPages = data.total_pages;
   }
-  const data = await api(`/books/${state.currentBook.id}/pages/${state.currentPage}`);
-  state.paragraphs = data.paragraphs;
-  state.totalPages = data.total_pages;
-  api(`/books/${state.currentBook.id}/progress`, {
-    method: 'PUT',
-    body: JSON.stringify({ page: state.currentPage }),
-  });
+  await savePageProgress(scroll);
 }
 
 async function goPage(p) {
   if (p < 1 || p > state.totalPages || state.loading) return;
+  saveScroll();
+  const oldPage = state.currentPage;
+  const oldScroll = readStored(positionKey(state.currentBook.id))?.scroll || 0;
   state.currentPage = p;
   state.loading = true; render();
-  await loadPage();
-  state.loading = false; render();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  try {
+    await loadPage();
+    state.loading = false;
+    restoringScroll = true;
+    render();
+    restoreScroll(0);
+  } catch (e) {
+    state.currentPage = oldPage;
+    state.loading = false;
+    render();
+    restoreScroll(oldScroll);
+    alert('翻页失败，请重试');
+  }
 }
 
 // ===== ANNOTATIONS =====
@@ -372,11 +473,8 @@ async function jumpToVocab(paraId) {
   if (!paraId || !state.currentBook) return;
   const data = await api(`/books/${state.currentBook.id}/page-for/${paraId}`);
   if (data && data.page) {
-    state.currentPage = data.page;
     state.view = 'reading';
-    state.loading = true; render();
-    await loadPage();
-    state.loading = false; render();
+    await goPage(data.page);
     setTimeout(() => {
       const el = document.querySelector(`[data-pid="${paraId}"]`);
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -977,6 +1075,7 @@ function toggleNight() {
 
 // ===== NAVIGATION =====
 function goShelf() {
+  saveScroll();
   state.view = 'shelf';
   state.detailBook = null;
   window.scrollTo({ top: 0, behavior: 'auto' });
@@ -984,6 +1083,7 @@ function goShelf() {
 }
 
 function backFromReader() {
+  saveScroll();
   closeAnnotPanel();
   hideSelToolbar();
   hideFontsizePanel();
@@ -996,6 +1096,7 @@ function backFromReader() {
 }
 
 function showAnnotations() {
+  saveScroll();
   state.annotFilter = null;
   state.view = 'annotations';
   render();
@@ -1003,6 +1104,7 @@ function showAnnotations() {
 }
 
 function showVocab() {
+  saveScroll();
   state.view = 'vocab';
   render();
   window.scrollTo({ top: 0, behavior: 'auto' });
@@ -1010,7 +1112,10 @@ function showVocab() {
 
 function backToReader() {
   state.view = 'reading';
+  const saved = readStored(positionKey(state.currentBook.id));
+  restoringScroll = true;
   render();
+  restoreScroll(saved?.page === state.currentPage ? saved.scroll : 0);
 }
 
 // ===== RENDER =====
@@ -1062,6 +1167,7 @@ function render() {
   }
 
   bindEvents();
+  rememberView();
 
   // fidelity：骨架落地后异步画 PDF 页（内部有竞态票据，翻页快也不串页）
   if (state.view === 'reading' && isFid()) fidelityMount();
@@ -1130,7 +1236,7 @@ function renderDetail() {
   const b = state.detailBook;
   if (!b) return '';
 
-  const currentPage = b.progress?.page || 1;
+  const currentPage = getPosition(b).page;
   const totalPages = b.total_pages || b.page_count || 0;   // 书列表 API 的字段是 page_count
   const myPct = totalPages > 0 ? Math.round((currentPage / totalPages) * 100) : 0;
 
@@ -1184,6 +1290,7 @@ function renderDetail() {
       ${SVG.arrowRight}
     </button>
 
+    ${b.has_bookmark ? `<button class="nav-btn subtle" style="margin:0 0 12px" onclick="openBook('${b.id}', true)">${SVG.bookmark} 跳至书签</button>` : ''}
     <div class="progress-card">
       <div class="progress-header">
         <span class="progress-title">共读进度</span>
@@ -1619,7 +1726,7 @@ async function liveMarginTick() {
   try {
     const bookId = state.currentBook.id;
     const fresh = await api(`/books/${bookId}/annotations`);
-    if (!Array.isArray(fresh) || state.view !== 'reading' || state.currentBook?.id !== bookId) return;
+    if (!Array.isArray(fresh) || state.view !== 'reading' || state.currentBook?.id !== bookId || state.loading || !window.getSelection()?.isCollapsed) return;
     const oldKeys = new Set(state.annotations.map(annotKey));
     const newKeys = new Set(fresh.map(annotKey));
     const added = fresh.filter(a => !oldKeys.has(annotKey(a)));
@@ -2020,7 +2127,7 @@ setInterval(() => {
   }
 }, 60000);
 
-function init() {
+async function init() {
   if (state.nightMode) {
     document.body.classList.add('night-mode');
     document.querySelector('.night-toggle').textContent = '☾';
@@ -2033,7 +2140,14 @@ function init() {
   initSelectionHandler();
   initFontsize();
   initSearch();
-  loadBooks();
+  const session = readStored(SESSION_KEY);
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  if (session?.id && session.view === 'reading') {
+    try { await openBook(session.id); return; } catch {}
+  } else if (session?.id && session.view === 'detail') {
+    try { await openDetail(session.id); if (state.view === 'detail') return; } catch {}
+  }
+  await loadBooks();
 }
 
 init();
