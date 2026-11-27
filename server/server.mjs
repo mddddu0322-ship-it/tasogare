@@ -18,8 +18,12 @@ process.on("uncaughtException", (err) => { console.error("UNCAUGHT:", err.stack 
 process.on("unhandledRejection", (err) => { console.error("UNHANDLED:", err.stack || err.message); });
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const PORT = parseInt(process.env.PORT || "18010", 10);
-const HOST = process.env.HOST || "127.0.0.1";
+const cliValue = (flag) => {
+  const index = process.argv.indexOf(flag);
+  return index >= 0 ? process.argv[index + 1] : null;
+};
+const PORT = parseInt(process.env.PORT || cliValue("--port") || "18010", 10);
+const HOST = process.env.HOST || cliValue("--host") || "127.0.0.1";
 const MCP_AUTH_TOKEN = process.env.MCP_AUTH_TOKEN || "";
 const DATA_DIR = process.env.DATA_DIR || "/opt/tasogare/data";
 const UPLOAD_DIR = process.env.UPLOAD_DIR || "/opt/tasogare/uploads";
@@ -689,8 +693,58 @@ function safeEqual(a, b) {
 }
 
 if (AUTH_KEY) {
-  const loginPage = (nonce, failed = false) => '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>黄昏 · 私人书库</title><style>body{margin:0;background:#f3f2ec;color:#283b30;font:16px system-ui;display:grid;min-height:100svh;place-items:center}main{box-sizing:border-box;width:min(88vw,400px);padding:32px;border-radius:18px;background:#fff;box-shadow:0 8px 40px #243b3012}h1{font-size:28px;margin:0 0 8px}p{color:#65756b}label{display:block;margin-top:25px}input,button{box-sizing:border-box;width:100%;font:inherit;padding:13px;border-radius:9px;margin-top:10px}input{border:1px solid #bfc9bf}button{background:#315b45;color:white;border:0;cursor:pointer}.error{color:#a13a36}</style><main><h1>黄昏</h1><p>私人共读书库</p><form method="post" action="/login"><input type="hidden" name="csrf" value="'+nonce+'"><label for="password">书库访问密码</label><input id="password" name="access_key" type="password" required autocomplete="current-password" maxlength="256">'+(failed?'<p class="error">密码不正确，请重试。</p>':'')+'<button type="submit">进入书库</button></form></main></html>';
-  const loginHeaders = (res) => res.set({"Cache-Control":"no-store","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"});
+  const loginPage = (nonce, failed = false) => `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f2eee5">
+  <title>黄昏 · 私人共读书库</title>
+  <style>
+    *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#f2eee5;color:#30332d}
+    body{min-height:100svh;display:grid;grid-template-columns:minmax(0,1.18fr) minmax(360px,.82fr);font-family:"Songti SC","Noto Serif CJK SC",STSong,serif;background-image:linear-gradient(#f2eee5d9,#f2eee5d9),url('/assets/paper-fiber.webp');background-size:auto,512px}
+    .scene{position:relative;overflow:hidden;min-height:100svh;background:url('/assets/tasogare-dusk.webp') center/cover no-repeat;border-right:1px solid #30332d26}
+    .scene:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#30332d33,transparent 48%),linear-gradient(90deg,#f2eee52e,transparent)}
+    .brand{position:absolute;z-index:1;left:clamp(30px,7vw,96px);top:max(72px,calc(env(safe-area-inset-top) + 48px));max-width:560px;text-shadow:0 1px #fff5}
+    .eyebrow{font:10px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.34em;color:#53564e}
+    h1{display:flex;align-items:baseline;gap:22px;margin:14px 0 0;font-size:clamp(54px,7vw,104px);font-weight:500;line-height:.94;letter-spacing:.04em}
+    h1 span{font:500 clamp(60px,8vw,118px)/.9 Georgia,serif;letter-spacing:-.045em}h1 i{font:400 .66em Georgia,serif;color:#8d887e}
+    .brand-rule{width:48px;height:1px;margin:30px 0 18px;background:#30332d}.brand-note{font-size:13px;letter-spacing:.11em;color:#53564e}
+    main{display:grid;place-items:center;padding:clamp(28px,6vw,76px);padding-top:max(clamp(28px,6vw,76px),env(safe-area-inset-top));padding-bottom:max(clamp(28px,6vw,76px),env(safe-area-inset-bottom));background:#f2eee5b8}
+    .paper{width:min(100%,410px);padding:44px 42px 38px;border:1px solid #30332d1c;background:#f8f4eaf0;box-shadow:0 24px 58px #3c362b1f,0 3px 9px #3c362b12}
+    .paper-mark{display:flex;align-items:center;gap:12px;font:9px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.25em;color:#747c60}.paper-mark:before{content:"";width:34px;height:1px;background:#747c60}
+    h2{margin:26px 0 8px;font-size:30px;font-weight:500;letter-spacing:.08em}.intro{margin:0;color:#8d887e;font-size:13px;line-height:1.8}
+    form{margin-top:34px}label{display:block;margin-bottom:9px;font-size:12px;letter-spacing:.08em;color:#53564e}
+    input,button{width:100%;min-height:48px;border-radius:2px;font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+    input{padding:0 14px;border:1px solid #30332d42;background:#f8f4ea;color:#30332d;outline:none}input:focus{border-color:#747c60;box-shadow:0 0 0 3px #747c601a}
+    button{margin-top:14px;border:0;background:#747c60;color:#f8f4ea;letter-spacing:.14em;cursor:pointer}button:hover{background:#626b50}
+    .error{margin:10px 0 -2px;color:#9a6250;font:12px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+    .foot{display:flex;justify-content:space-between;margin-top:24px;padding-top:17px;border-top:1px solid #30332d16;font:8px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.14em;color:#8d887e}
+    @media(max-width:760px){body{display:block}.scene{min-height:39svh;border:0;border-bottom:1px solid #30332d26;background-position:60% 58%}.brand{left:24px;top:max(50px,calc(env(safe-area-inset-top) + 26px))}.eyebrow{font-size:8px}h1{display:block;margin-top:9px;font-size:35px}h1 span{display:block;font-size:58px;margin-bottom:8px}h1 i{display:none}.brand-rule{margin:18px 0 12px}.brand-note{max-width:230px;font-size:10px;line-height:1.7}main{min-height:61svh;padding:26px 18px max(30px,env(safe-area-inset-bottom))}.paper{padding:30px 25px 25px;box-shadow:0 12px 32px #3c362b16}h2{font-size:25px;margin-top:20px}form{margin-top:25px}}
+  </style>
+</head>
+<body>
+  <section class="scene" aria-label="黄昏山景">
+    <div class="brand"><div class="eyebrow">WABI-SABI EDITORIAL</div><h1><span>Tasogare</span><i>/</i> 黄昏</h1><div class="brand-rule"></div><div class="brand-note">两个人的笔迹，留在同一页暮色里。</div></div>
+  </section>
+  <main>
+    <section class="paper">
+      <div class="paper-mark">PRIVATE LIBRARY</div>
+      <h2>进入书库</h2>
+      <p class="intro">这是一间私人共读室，请用书库密码推开门。</p>
+      <form method="post" action="/login">
+        <input type="hidden" name="csrf" value="${nonce}">
+        <label for="password">书库访问密码</label>
+        <input id="password" name="access_key" type="password" required autocomplete="current-password" maxlength="256">
+        ${failed ? '<p class="error">密码不正确，请再试一次。</p>' : ''}
+        <button type="submit">进入黄昏</button>
+      </form>
+      <div class="foot"><span>TASOGARE</span><span>誰そ彼</span></div>
+    </section>
+  </main>
+</body>
+</html>`;
+  const loginHeaders = (res) => res.set({"Cache-Control":"no-store","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'"});
   function showLogin(res, failed = false) {
     const nonce = randomUUID();
     loginHeaders(res).set("Set-Cookie", `tasogare_login_csrf=${nonce}; Path=/login; Max-Age=600; HttpOnly; Secure; SameSite=Strict`);
@@ -708,7 +762,7 @@ if (AUTH_KEY) {
     return res.redirect(303,"/");
   });
   app.use((req, res, next) => {
-    if (req.path === "/health" || req.path.startsWith("/mcp") ||
+    if (req.path === "/health" || req.path.startsWith("/assets/") || req.path.startsWith("/mcp") ||
         req.path.startsWith("/.well-known") ||
         req.path === "/authorize" || req.path === "/token" || req.path === "/register") {
       return next();
@@ -1359,8 +1413,10 @@ function validAuth(p){return p.response_type==="code"&&typeof p.client_id==="str
 const authFields=["response_type","client_id","redirect_uri","code_challenge","code_challenge_method","state"];
 app.get("/authorize",(req,res)=>{
  if(!validAuth(req.query))return res.status(400).send("Invalid authorization request");
- res.set({"Cache-Control":"no-store","Content-Security-Policy":"default-src 'none'; form-action 'self'; frame-ancestors 'none'","Referrer-Policy":"no-referrer"});
- res.type("html").send('<!doctype html><meta charset="utf-8"><title>Tasogare authorization</title><h1>Authorize private bookshelf access</h1><p>Enter your Tasogare access key to grant the application access to your books and notes.</p><form method="post" action="/authorize">'+authFields.map(k=>'<input type="hidden" name="'+k+'" value="'+esc(req.query[k])+'">').join("")+'<label>Access key <input name="access_key" type="password" required autocomplete="current-password"></label><button>Authorize</button></form>');
+ res.set({"Cache-Control":"no-store","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'","Referrer-Policy":"no-referrer"});
+ res.type("html").send(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f2eee5"><title>黄昏 · 授权共读</title><style>
+ *{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;padding:24px;background:#f2eee5 url('/assets/tasogare-dusk.webp') center/cover no-repeat;color:#30332d;font-family:"Songti SC",STSong,serif}body:before{content:"";position:fixed;inset:0;background:#f2eee5b8}main{position:relative;width:min(100%,430px);padding:40px;border:1px solid #30332d24;background:#f8f4eaf2;box-shadow:0 24px 58px #3c362b2e}.eyebrow{font:9px ui-monospace,Menlo,monospace;letter-spacing:.28em;color:#747c60}h1{margin:22px 0 10px;font-size:28px;font-weight:500;letter-spacing:.06em}p{margin:0;color:#6f7069;font:13px/1.8 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}form{margin-top:30px}label{font-size:12px;letter-spacing:.08em}input,button{width:100%;min-height:48px;margin-top:10px;border-radius:2px;font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}input{padding:0 14px;border:1px solid #30332d42;background:#f8f4ea;outline:0}input:focus{border-color:#747c60;box-shadow:0 0 0 3px #747c601a}button{border:0;background:#747c60;color:#f8f4ea;letter-spacing:.12em;cursor:pointer}.privacy{margin-top:20px;padding-top:16px;border-top:1px solid #30332d17;font-size:10px;color:#8d887e}@media(max-width:520px){main{padding:30px 24px}}
+ </style></head><body><main><div class="eyebrow">TASOGARE · OAUTH</div><h1>授权访问私人书库</h1><p>此连接可读取书籍、阅读进度与共读批注。请输入书库访问密码确认。</p><form method="post" action="/authorize">${authFields.map(k=>'<input type="hidden" name="'+k+'" value="'+esc(req.query[k])+'">').join("")}<label>书库访问密码<input name="access_key" type="password" required autocomplete="current-password"></label><button>确认授权</button></form><div class="privacy">密码只用于本次授权确认，不会写入页面或返回给客户端。</div></main></body></html>`);
 });
 app.post("/authorize",express.urlencoded({extended:false}), (req,res)=>{
  if(!AUTH_KEY||!MCP_AUTH_TOKEN||!safeEqual(req.body.access_key||"",AUTH_KEY))return res.status(403).send("Access denied");

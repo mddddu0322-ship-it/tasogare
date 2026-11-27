@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 520">
+  <defs><filter id="f"><feTurbulence baseFrequency=".62" numOctaves="4" seed="15"/><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 .1 0"/></filter></defs>
+  <rect width="360" height="520" fill="#d8d1bf"/>
+  <path d="M177 458c4-106 18-209 43-303" fill="none" stroke="#656d59" stroke-width="5"/>
+  <g fill="#7e866d" opacity=".82">
+    <path d="M204 199c-54-8-82-39-79-88 53 7 83 37 79 88z"/>
+    <path d="M192 251c49-18 84-7 106 34-48 19-83 8-106-34z"/>
+    <path d="M181 315c-51 1-82-21-92-64 51-1 82 20 92 64z"/>
+    <path d="M174 373c46-16 79-5 99 34-45 16-78 4-99-34z"/>
+  </g>
+  <circle cx="82" cy="96" r="46" fill="#bd8e76" opacity=".58"/>
+  <rect width="360" height="520" filter="url(#f)" opacity=".34"/>
+</svg>

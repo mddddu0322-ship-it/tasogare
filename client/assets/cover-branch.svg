@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 520">
+  <defs><filter id="p"><feTurbulence baseFrequency=".52" numOctaves="4" seed="12"/><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 .09 0"/></filter></defs>
+  <rect width="360" height="520" fill="#eee8dc"/>
+  <path d="M335-18c-16 93-74 143-137 201-45 42-68 95-83 162" fill="none" stroke="#3d4139" stroke-width="6" stroke-linecap="round"/>
+  <path d="M254 115c-40-9-75-37-95-74M215 166c42 8 76 31 98 62M159 228c-31 6-57 24-77 53M127 312c35 11 63 31 81 58" fill="none" stroke="#555b4d" stroke-width="3" stroke-linecap="round"/>
+  <g fill="#f3efe5" stroke="#9e8f7d" stroke-width="1.5"><circle cx="189" cy="76" r="11"/><circle cx="278" cy="92" r="9"/><circle cx="302" cy="214" r="12"/><circle cx="96" cy="276" r="10"/><circle cx="195" cy="362" r="9"/></g>
+  <g fill="#899074"><ellipse cx="164" cy="41" rx="5" ry="13" transform="rotate(-38 164 41)"/><ellipse cx="316" cy="233" rx="5" ry="14" transform="rotate(-54 316 233)"/><ellipse cx="81" cy="290" rx="5" ry="13" transform="rotate(42 81 290)"/></g>
+  <rect width="360" height="520" filter="url(#p)" opacity=".36"/>
+</svg>

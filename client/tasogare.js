@@ -65,6 +65,37 @@ function esc(s) {
   return d.innerHTML;
 }
 
+const BOOK_COVER_ASSETS = [
+  'cover-mountain.svg',
+  'cover-branch.svg',
+  'cover-moon.svg',
+  'cover-tide.svg',
+  'cover-leaf.svg',
+  'cover-night.svg',
+];
+
+function bookCoverVariant(book) {
+  const seed = String(book?.id || book?.title || 'tasogare');
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) hash = ((hash << 5) - hash + seed.charCodeAt(i)) | 0;
+  return Math.abs(hash) % BOOK_COVER_ASSETS.length;
+}
+
+function renderBookCover(book, extraClass = '') {
+  const variant = bookCoverVariant(book);
+  const number = String(variant + 1).padStart(2, '0');
+  return `
+    <div class="book-object cover-${variant + 1} ${extraClass}" aria-hidden="true">
+      <div class="book-spine"></div>
+      <div class="book-cover" style="--cover-art:url('assets/${BOOK_COVER_ASSETS[variant]}')">
+        <div class="book-cover-kicker">TASOGARE READING ROOM</div>
+        <div class="book-cover-title">${esc(book?.title || 'Untitled')}</div>
+        <div class="book-cover-mark"><span>誰そ彼</span><span>${number}</span></div>
+      </div>
+      <div class="book-pages"></div>
+    </div>`;
+}
+
 // ===== API =====
 async function api(path, opts = {}) {
   const res = await fetch(API + path, {
@@ -104,11 +135,11 @@ async function uploadFile(file, mode) {
     if (result.ok) {
       await loadBooks();
     } else {
-      alert(result.error || 'Upload failed');
+      alert(result.error || '上传失败');
       state.loading = false; render();
     }
   } catch (e) {
-    alert('Upload failed: ' + e.message);
+    alert('上传失败：' + e.message);
     state.loading = false; render();
   }
 }
@@ -118,7 +149,7 @@ function showUploadModePicker(file) {
   overlay.className = 'dialog-overlay';
   overlay.innerHTML = `
     <div class="dialog-box">
-      <div class="dialog-text">How should this PDF be read?</div>
+      <div class="dialog-text">选择这本 PDF 的阅读方式</div>
       <div class="mode-pick" id="modePickReflow">
         <div class="mode-pick-name">Reflow · 重排</div>
         <div class="mode-pick-desc">纯文本分页，可调字号。小说、散文。</div>
@@ -128,7 +159,7 @@ function showUploadModePicker(file) {
         <div class="mode-pick-desc">保留原版排版。公式、图表、教科书。</div>
       </div>
       <div class="dialog-actions">
-        <button class="dialog-btn" onclick="this.closest('.dialog-overlay').remove()">Cancel</button>
+        <button class="dialog-btn" onclick="this.closest('.dialog-overlay').remove()">取消</button>
       </div>
     </div>`;
   overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
@@ -148,6 +179,7 @@ async function openDetail(id) {
   state.detailExpandedParas = new Set();
   state.view = 'detail';
   state.loading = false; render();
+  window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
 async function openBook(id) {
@@ -266,7 +298,7 @@ async function deleteBook(id) {
 }
 
 async function renameBook(id) {
-  showDialog('Rename', 'New title:', '', async (name) => {
+  showDialog('重命名', '输入新书名', '', async (name) => {
     if (!name) return;
     await api(`/books/${id}/title`, { method: 'PUT', body: JSON.stringify({ title: name }) });
     if (state.currentBook?.id === id) state.currentBook.title = name;
@@ -277,7 +309,7 @@ async function renameBook(id) {
 
 // ===== VOCAB =====
 async function addVocab(word, paraId, fidPage) {
-  showDialog('Add vocab', 'Note for "' + word + '":', '', async (note) => {
+  showDialog('收录生词', '为“' + word + '”添加释义或笔记', '', async (note) => {
     const v = await api(`/books/${state.currentBook.id}/vocab`, {
       method: 'POST',
       body: JSON.stringify({
@@ -293,7 +325,7 @@ async function addVocab(word, paraId, fidPage) {
 }
 
 async function deleteVocab(vid) {
-  if (!confirm('Delete this vocab entry?')) return;
+  if (!confirm('删除这条生词记录？')) return;
   await api(`/books/${state.currentBook.id}/vocab/${vid}`, { method: 'DELETE' });
   state.vocab = state.vocab.filter(v => v.id !== vid);
   render();
@@ -306,12 +338,12 @@ function editVocab(vid) {
   overlay.className = 'dialog-overlay';
   overlay.innerHTML = `
     <div class="dialog-box">
-      <div class="dialog-text">Edit vocab</div>
-      <input class="dialog-input" id="editVocabWord" value="${esc(entry.word || '')}" placeholder="word" style="margin-bottom:8px">
-      <input class="dialog-input" id="editVocabNote" value="${esc(entry.note || '')}" placeholder="note">
+      <div class="dialog-text">编辑生词</div>
+      <input class="dialog-input" id="editVocabWord" value="${esc(entry.word || '')}" placeholder="词语" style="margin-bottom:8px">
+      <input class="dialog-input" id="editVocabNote" value="${esc(entry.note || '')}" placeholder="释义或笔记">
       <div class="dialog-actions">
-        <button class="dialog-btn" onclick="this.closest('.dialog-overlay').remove()">Cancel</button>
-        <button class="dialog-btn primary" id="editVocabSave">Save</button>
+        <button class="dialog-btn" onclick="this.closest('.dialog-overlay').remove()">取消</button>
+        <button class="dialog-btn primary" id="editVocabSave">保存</button>
       </div>
     </div>`;
   overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
@@ -360,8 +392,8 @@ function showDialog(title, message, defaultValue, cb) {
       <div class="dialog-text">${esc(message)}</div>
       <input class="dialog-input" id="dialogInput" value="${esc(defaultValue || '')}">
       <div class="dialog-actions">
-        <button class="dialog-btn" onclick="closeDialog(false)">Cancel</button>
-        <button class="dialog-btn primary" onclick="closeDialog(true)">OK</button>
+        <button class="dialog-btn" onclick="closeDialog(false)">取消</button>
+        <button class="dialog-btn primary" onclick="closeDialog(true)">确定</button>
       </div>
     </div>`;
   overlay.addEventListener('click', (e) => { if (e.target === overlay) closeDialog(false); });
@@ -385,8 +417,8 @@ function showConfirmDialog(message, cb) {
     <div class="dialog-box">
       <div class="dialog-text">${message}</div>
       <div class="dialog-actions">
-        <button class="dialog-btn" onclick="this.closest('.dialog-overlay').remove()">Cancel</button>
-        <button class="dialog-btn danger" id="confirmBtn">Delete</button>
+        <button class="dialog-btn" onclick="this.closest('.dialog-overlay').remove()">取消</button>
+        <button class="dialog-btn danger" id="confirmBtn">删除</button>
       </div>
     </div>`;
   overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
@@ -408,8 +440,8 @@ function showCtxMenu(bookId, e) {
   menu.style.left = Math.min(e.clientX, window.innerWidth - 160) + 'px';
   menu.style.position = 'fixed';
   menu.innerHTML = `
-    <button class="ctx-item" onclick="hideCtxMenu();renameBook('${bookId}')">Rename</button>
-    <button class="ctx-item danger" onclick="hideCtxMenu();showConfirmDialog('Delete this book?', ()=>deleteBook('${bookId}'))">Delete</button>`;
+    <button class="ctx-item" onclick="hideCtxMenu();renameBook('${bookId}')">重命名</button>
+    <button class="ctx-item danger" onclick="hideCtxMenu();showConfirmDialog('确定将这本书移出书架？', ()=>deleteBook('${bookId}'))">移出书架</button>`;
   document.body.appendChild(menu);
   state.ctxMenu = menu;
   setTimeout(() => document.addEventListener('click', hideCtxMenu, { once: true }), 10);
@@ -587,7 +619,7 @@ function renderNoteWithReplies(note, allNotes, hlText, depth) {
   const dateStr = note.created_at ? note.created_at.substring(0, 10) : '';
   const canDelete = !isKieran;
   const delBtn = canDelete
-    ? '<button class="annot-panel-item-del" data-id="' + esc(note.id) + '" data-type="note" title="delete" style="position:static;margin-left:auto;flex-shrink:0">&times;</button>'
+    ? '<button class="annot-panel-item-del" data-id="' + esc(note.id) + '" data-type="note" title="删除" style="position:static;margin-left:auto;flex-shrink:0">&times;</button>'
     : '';
   const displayText = hlText ? cleanNoteText(note.text || '', hlText) : (note.text || '');
   const replyIcon = depth > 0 ? '<span style="font-size:8px;color:var(--ink4);margin-right:3px">&#8617;</span>' : '';
@@ -648,7 +680,7 @@ function renderAnnotPanel() {
     const dateStr = hl.created_at ? hl.created_at.substring(0, 10) : '';
     const canDelete = !isKieran;
     const delBtn = canDelete
-      ? '<button class="annot-panel-item-del" data-id="' + esc(hl.id) + '" data-type="highlight" title="delete highlight + notes">×</button>'
+      ? '<button class="annot-panel-item-del" data-id="' + esc(hl.id) + '" data-type="highlight" title="删除划线及关联批注">×</button>'
       : '';
 
     const childNotes = linkedNotes[hl.id] || [];
@@ -685,7 +717,7 @@ function renderAnnotPanel() {
     const dateStr = a.created_at ? a.created_at.substring(0, 10) : '';
     const canDelete = !isKieran;
     const delBtn = canDelete
-      ? '<button class="annot-panel-item-del" data-id="' + esc(a.id) + '" data-type="note" title="delete">×</button>'
+      ? '<button class="annot-panel-item-del" data-id="' + esc(a.id) + '" data-type="note" title="删除">×</button>'
       : '';
     itemsHtml += `
     <div class="annot-panel-item">
@@ -701,7 +733,7 @@ function renderAnnotPanel() {
   }
 
   if (paraAnnots.length === 0) {
-    itemsHtml = '<div class="annot-panel-empty">no annotations yet</div>';
+    itemsHtml = '<div class="annot-panel-empty">这一页还没有批注</div>';
   }
 
   panel.innerHTML = `
@@ -712,7 +744,7 @@ function renderAnnotPanel() {
     ${hlText ? '<div class="annot-panel-quote">' + esc(hlText) + '</div>' : ''}
     <div class="annot-panel-list">${itemsHtml}</div>
     <div class="annot-panel-input-row">
-      <input class="annot-panel-input" id="panelNoteInput" placeholder="add a note..." onkeydown="if(event.key==='Enter')submitPanelNote()">
+      <input class="annot-panel-input" id="panelNoteInput" placeholder="在页边写一句…" onkeydown="if(event.key==='Enter')submitPanelNote()">
       <button class="annot-panel-send" onclick="submitPanelNote()">Send</button>
     </div>`;
 }
@@ -732,7 +764,7 @@ async function submitPanelNote() {
 async function confirmDeleteAnnot(id, type) {
   const annot = state.annotations.find(a => a.id === id);
   const isBundle = (type === 'highlight') || (type === 'note' && annot && annot.highlight_id);
-  const label = isBundle ? 'Remove this annotation?' : 'Delete this note?';
+  const label = isBundle ? '删除这条划线及关联批注？' : '删除这条批注？';
   if (!confirm(label)) return;
   if (type === 'highlight') {
     state.annotations = state.annotations.filter(a => a.highlight_id !== id);
@@ -943,6 +975,7 @@ function toggleNight() {
 function goShelf() {
   state.view = 'shelf';
   state.detailBook = null;
+  window.scrollTo({ top: 0, behavior: 'auto' });
   loadBooks();
 }
 
@@ -962,11 +995,13 @@ function showAnnotations() {
   state.annotFilter = null;
   state.view = 'annotations';
   render();
+  window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
 function showVocab() {
   state.view = 'vocab';
   render();
+  window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
 function backToReader() {
@@ -977,6 +1012,7 @@ function backToReader() {
 // ===== RENDER =====
 function render() {
   const app = document.getElementById('app');
+  document.body.dataset.view = state.view;
   if (state.nightMode) {
     document.body.classList.add('night-mode');
     document.querySelector('.night-toggle').textContent = '☾';
@@ -1031,43 +1067,57 @@ function render() {
 function renderShelf() {
   const booksHtml = state.books.length === 0
     ? `<div class="empty-state">
-        <div class="empty-glyph">§</div>
-        <div class="empty-text">the shelf is empty</div>
+        <div class="empty-glyph">○</div>
+        <div class="empty-title">书架还在等第一本书</div>
+        <div class="empty-text">PDF、EPUB 与 TXT 都可以收进来</div>
       </div>`
     : renderBookCards();
 
   return `
-  <div class="folio fade-in">
-    <div class="page-header">
-      <div class="page-title">Tasogare</div>
-      <div class="page-subtitle"><span class="dash">—— </span>the reading room · ${state.books.length} books</div>
-      <div class="header-rule"></div>
+  <div class="shelf-hero fade-in">
+    <div class="shelf-hero-image" aria-hidden="true"></div>
+    <div class="shelf-hero-inner">
+      <div class="brand-eyebrow">PRIVATE CO-READING LIBRARY</div>
+      <div class="brand-title"><span>Tasogare</span><i>/</i><strong>黄昏</strong></div>
+      <div class="brand-rule"></div>
+      <div class="brand-note">暮色落下之后，留下两个人读过的痕迹。</div>
+    </div>
+  </div>
+  <div class="folio shelf-folio fade-in">
+    <div class="shelf-section-head">
+      <div>
+        <div class="shelf-section-kicker">OUR SHELF</div>
+        <div class="shelf-section-title">共读书架 <span>${state.books.length}</span></div>
+      </div>
+      <label class="nav-btn btn-upload" for="fileInput">${SVG.plus}<span>收一本书</span></label>
     </div>
     <input type="file" id="fileInput" accept=".pdf,.txt,.epub" class="file-input-hidden">
-    <label class="nav-btn btn-upload" for="fileInput">${SVG.plus} add a book</label>
-    <div class="upload-zone" id="uploadZone">
-      <div class="upload-glyph">§</div>
-      <div class="upload-label">drop a pdf / epub / txt here</div>
-    </div>
     ${state.loading ? '<div class="loading">loading...</div>' : booksHtml}
+    <div class="upload-zone" id="uploadZone">
+      <div class="upload-glyph">＋</div>
+      <div><div class="upload-label">将新书放到书架</div><div class="upload-hint">拖入 PDF / EPUB / TXT，或点此选择文件</div></div>
+    </div>
   </div>`;
 }
 
 function renderBookCards() {
-  return `<div class="shelf-cards">${state.books.map(b => {
+  return `<div class="shelf-cards">${state.books.map((b, index) => {
     const pct = b.total_pages > 0 ? Math.round(((b.progress?.page || 1) / b.total_pages) * 100) : 0;
     const pageMeta = b.total_pages > 0 ? `p.${b.progress?.page || 1} / ${b.total_pages}` : '';
-    const annotMeta = b.annotation_count > 0 ? `${b.annotation_count} notes` : '';
+    const annotMeta = b.annotation_count > 0 ? `${b.annotation_count} 条批注` : '';
     const meta = [pageMeta, annotMeta].filter(Boolean).join(' · ');
     return `
-    <div class="book-card" onclick="openDetail('${b.id}')" oncontextmenu="showCtxMenu('${b.id}', event)">
-      <div class="book-card-top">
-        <div class="book-card-title">${esc(b.title)}</div>
-        <div class="book-card-chevron">${SVG.chevronRight}</div>
+    <button class="book-card" onclick="openDetail('${b.id}')" oncontextmenu="showCtxMenu('${b.id}', event)" aria-label="打开书籍">
+      ${renderBookCover(b)}
+      <div class="book-card-copy">
+        <div class="book-card-top">
+          <div class="book-card-title">${esc(b.title)}</div>
+          <div class="book-card-index">${String(index + 1).padStart(2, '0')}</div>
+        </div>
+        ${meta ? `<div class="book-card-meta">${meta}</div>` : '<div class="book-card-meta">尚未翻开</div>'}
+        ${b.total_pages > 0 ? `<div class="book-card-bar"><div class="book-card-bar-fill" style="width:${pct}%"></div></div>` : ''}
       </div>
-      ${meta ? `<div class="book-card-meta">${meta}</div>` : ''}
-      ${b.total_pages > 0 ? `<div class="book-card-bar"><div class="book-card-bar-fill" style="width:${pct}%"></div></div>` : ''}
-    </div>`;
+    </button>`;
   }).join('')}</div>`;
 }
 
@@ -1098,9 +1148,9 @@ function renderDetail() {
   const sortedGroups = Object.keys(grouped).map(Number).sort((a, b) => a - b);
 
   const metaParts = [];
-  if (totalPages > 0) metaParts.push(`${totalPages} pages`);
+  if (totalPages > 0) metaParts.push(`${totalPages} 页`);
   if (!isFidBook && b.paragraph_count > 0) metaParts.push(`${b.paragraph_count} ¶`);   // fidelity 无段落语义
-  if (state.detailAnnotations.length > 0) metaParts.push(`${state.detailAnnotations.length} notes`);
+  if (state.detailAnnotations.length > 0) metaParts.push(`${state.detailAnnotations.length} 条批注`);
 
   return `
   <div class="folio fade-in">
@@ -1108,24 +1158,28 @@ function renderDetail() {
       <div class="header-nav">
         <button class="nav-back" onclick="goShelf()">${SVG.chevronLeft} SHELF</button>
         <div class="nav-actions">
-          <button class="nav-btn subtle" onclick="renameBook('${b.id}')">Rename</button>
+          <button class="nav-btn subtle" onclick="renameBook('${b.id}')">重命名</button>
         </div>
       </div>
     </div>
 
     <div class="detail-hero">
-      <div class="detail-title">${esc(b.title)}</div>
-      ${metaParts.length ? `<div class="detail-meta">${metaParts.join(' · ')}</div>` : ''}
+      ${renderBookCover(b, 'detail-cover')}
+      <div class="detail-copy">
+        <div class="detail-kicker">TASOGARE EDITION</div>
+        <div class="detail-title">${esc(b.title)}</div>
+        ${metaParts.length ? `<div class="detail-meta">${metaParts.join(' · ')}</div>` : ''}
+      </div>
     </div>
 
     <button class="continue-btn" onclick="openBook('${b.id}')">
-      <span>${currentPage > 1 ? 'CONTINUE · P.' + currentPage : 'START READING'}</span>
+      <span>${currentPage > 1 ? '继续阅读 · P.' + currentPage : '开始阅读'}</span>
       ${SVG.arrowRight}
     </button>
 
     <div class="progress-card">
       <div class="progress-header">
-        <span class="progress-title">Progress</span>
+        <span class="progress-title">共读进度</span>
         ${totalPages > 0 ? `<span class="progress-pages">${totalPages} PAGES</span>` : ''}
       </div>
       <div class="progress-row">
@@ -1147,12 +1201,12 @@ function renderDetail() {
 
     <div class="annot-card">
       <div class="annot-card-header">
-        <span class="annot-card-title">Annotations</span>
+        <span class="annot-card-title">页边批注</span>
         <span class="annot-card-count">${state.detailAnnotations.length}</span>
       </div>
       ${sortedGroups.length === 0 ? `
         <div style="padding:0 16px 16px;">
-          <span style="font-family:var(--font-mono);font-size:11px;font-weight:300;color:var(--ink3)">no annotations yet</span>
+          <span style="font-family:var(--font-mono);font-size:11px;font-weight:300;color:var(--ink3)">还没有批注</span>
         </div>
       ` : sortedGroups.map(pid => {
         const items = grouped[pid];
@@ -1171,7 +1225,7 @@ function renderDetail() {
       }).join('')}
     </div>
 
-    <button class="delete-book-btn" onclick="showConfirmDialog('Delete this book permanently?', ()=>deleteBook('${b.id}'))">DELETE BOOK</button>
+    <button class="delete-book-btn" onclick="showConfirmDialog('确定将这本书及其阅读记录移出书架？', ()=>deleteBook('${b.id}'))">移出书架</button>
   </div>`;
 }
 
@@ -1298,21 +1352,21 @@ function renderReading() {
   return `
   <div class="reader-topbar">
     <div class="reader-topbar-left">
-      <button class="nav-back" onclick="backFromReader()">${SVG.chevronLeft} Back</button>
+      <button class="nav-back" onclick="backFromReader()">${SVG.chevronLeft} 返回</button>
     </div>
     <div class="reader-topbar-title">${esc(b.title)}</div>
-    <div class="reader-topbar-right"><button class="nav-btn subtle" onclick="openSearch()" title="Search" style="font-size:14px">⚲</button></div>
+    <div class="reader-topbar-right"><button class="nav-btn subtle" onclick="openSearch()" title="全文检索" aria-label="全文检索" style="font-size:14px">⚲</button></div>
   </div>
   <div class="reader-progress"><div class="reader-progress-fill" style="width:${pct}%"></div></div>
   <div class="folio reader-folio fade-in">
-    ${state.loading ? '<div class="loading">turning page...</div>' : renderParagraphs()}
+    ${state.loading ? '<div class="loading">翻页中…</div>' : renderParagraphs()}
     <div class="page-nav">
       <button class="page-nav-btn" onclick="goPage(${state.currentPage - 1})" ${state.currentPage <= 1 ? 'disabled' : ''}>
-        ${SVG.chevronLeft} Prev
+        ${SVG.chevronLeft} 上一页
       </button>
       <span class="page-nav-center">${state.currentPage} / ${state.totalPages}</span>
       <button class="page-nav-btn" onclick="goPage(${state.currentPage + 1})" ${state.currentPage >= state.totalPages ? 'disabled' : ''}>
-        Next ${SVG.chevronRight}
+        下一页 ${SVG.chevronRight}
       </button>
     </div>
   </div>
@@ -1322,25 +1376,25 @@ function renderReading() {
       <input type="range" class="page-slider" min="1" max="${state.totalPages}" value="${state.currentPage}" oninput="this.previousElementSibling.textContent='p.'+this.value+' / ${state.totalPages}'" onchange="goPage(parseInt(this.value))">
     </div>
     <div class="reader-bottombar-icons">
-      <button class="bottombar-btn" onclick="toggleTocPanel()" title="Contents">
+      <button class="bottombar-btn" onclick="toggleTocPanel()" title="目录">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1"><path d="M3 3h10M3 6.5h7M3 10h9M3 13.5h6"/></svg>
-        <span class="bottombar-btn-label">TOC</span>
+        <span class="bottombar-btn-label">目录</span>
       </button>
-      <button class="bottombar-btn" onclick="showAnnotations()" title="Annotations">
+      <button class="bottombar-btn" onclick="showAnnotations()" title="批注">
         ${SVG.annotations}
-        <span class="bottombar-btn-label">Notes</span>
+        <span class="bottombar-btn-label">批注</span>
       </button>
-      <button class="bottombar-btn" onclick="showVocab()" title="Vocab">
+      <button class="bottombar-btn" onclick="showVocab()" title="生词">
         ${SVG.vocabList}
-        <span class="bottombar-btn-label">Vocab</span>
+        <span class="bottombar-btn-label">生词</span>
       </button>
-      <button class="bottombar-btn" onclick="toggleFontsizePanel()" title="Font size" id="fontsizeBtn">
+      <button class="bottombar-btn" onclick="toggleFontsizePanel()" title="字号" id="fontsizeBtn">
         ${SVG.fontsize}
         <span class="bottombar-btn-label">Aa</span>
       </button>
-      <button class="bottombar-btn ${isBookmarked ? 'active' : ''}" onclick="toggleCurrentPageBookmark()" title="Bookmark">
+      <button class="bottombar-btn ${isBookmarked ? 'active' : ''}" onclick="toggleCurrentPageBookmark()" title="书签">
         ${isBookmarked ? SVG.bookmarkFill : SVG.bookmark}
-        <span class="bottombar-btn-label">Mark</span>
+        <span class="bottombar-btn-label">书签</span>
       </button>
     </div>
   </div>`;
@@ -1353,10 +1407,10 @@ function renderReadingFidelity(b, pct) {
   return `
   <div class="reader-topbar">
     <div class="reader-topbar-left">
-      <button class="nav-back" onclick="backFromReader()">${SVG.chevronLeft} Back</button>
+      <button class="nav-back" onclick="backFromReader()">${SVG.chevronLeft} 返回</button>
     </div>
     <div class="reader-topbar-title">${esc(b.title)}</div>
-    <div class="reader-topbar-right"><button class="nav-btn subtle" onclick="openSearch()" title="Search" style="font-size:14px">⚲</button></div>
+    <div class="reader-topbar-right"><button class="nav-btn subtle" onclick="openSearch()" title="全文检索" aria-label="全文检索" style="font-size:14px">⚲</button></div>
   </div>
   <div class="reader-progress"><div class="reader-progress-fill" style="width:${pct}%"></div></div>
   <div class="folio reader-folio fid-folio fade-in">
@@ -1366,20 +1420,20 @@ function renderReadingFidelity(b, pct) {
         <div class="fid-overlay" id="fidOverlay"></div>
         <div class="textLayer" id="fidText"></div>
       </div>
-      <div class="fid-loading visible" id="fidLoading">rendering page...</div>
+      <div class="fid-loading visible" id="fidLoading">正在还原原书页面…</div>
     </div>
     <div class="fid-zoom">
-      <button class="fid-zoom-btn" onclick="fidZoomBy(0.25)" aria-label="Zoom in">＋</button>
-      <button class="fid-zoom-label" id="fidZoomLabel" onclick="fidZoomReset()" title="Reset zoom">100%</button>
-      <button class="fid-zoom-btn" onclick="fidZoomBy(-0.25)" aria-label="Zoom out">－</button>
+      <button class="fid-zoom-btn" onclick="fidZoomBy(0.25)" aria-label="放大">＋</button>
+      <button class="fid-zoom-label" id="fidZoomLabel" onclick="fidZoomReset()" title="恢复原始缩放">100%</button>
+      <button class="fid-zoom-btn" onclick="fidZoomBy(-0.25)" aria-label="缩小">－</button>
     </div>
     <div class="page-nav">
       <button class="page-nav-btn" onclick="goPage(${state.currentPage - 1})" ${state.currentPage <= 1 ? 'disabled' : ''}>
-        ${SVG.chevronLeft} Prev
+        ${SVG.chevronLeft} 上一页
       </button>
       <span class="page-nav-center">${state.currentPage} / ${state.totalPages}</span>
       <button class="page-nav-btn" onclick="goPage(${state.currentPage + 1})" ${state.currentPage >= state.totalPages ? 'disabled' : ''}>
-        Next ${SVG.chevronRight}
+        下一页 ${SVG.chevronRight}
       </button>
     </div>
   </div>
@@ -1389,21 +1443,21 @@ function renderReadingFidelity(b, pct) {
       <input type="range" class="page-slider" min="1" max="${state.totalPages}" value="${state.currentPage}" oninput="this.previousElementSibling.textContent='p.'+this.value+' / ${state.totalPages}'" onchange="goPage(parseInt(this.value))">
     </div>
     <div class="reader-bottombar-icons">
-      <button class="bottombar-btn" onclick="showAnnotations()" title="Annotations">
+      <button class="bottombar-btn" onclick="showAnnotations()" title="批注">
         ${SVG.annotations}
-        <span class="bottombar-btn-label">Notes</span>
+        <span class="bottombar-btn-label">批注</span>
       </button>
-      <button class="bottombar-btn" onclick="showVocab()" title="Vocab">
+      <button class="bottombar-btn" onclick="showVocab()" title="生词">
         ${SVG.vocabList}
-        <span class="bottombar-btn-label">Vocab</span>
+        <span class="bottombar-btn-label">生词</span>
       </button>
-      <button class="bottombar-btn" onclick="toggleNight()" title="Night mode">
+      <button class="bottombar-btn" onclick="toggleNight()" title="夜间阅读">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3 5.5 5.5 0 1 0 13 9.5z"/></svg>
-        <span class="bottombar-btn-label">Night</span>
+        <span class="bottombar-btn-label">夜间</span>
       </button>
-      <button class="bottombar-btn ${isBookmarked ? 'active' : ''}" onclick="toggleCurrentPageBookmark()" title="Bookmark">
+      <button class="bottombar-btn ${isBookmarked ? 'active' : ''}" onclick="toggleCurrentPageBookmark()" title="书签">
         ${isBookmarked ? SVG.bookmarkFill : SVG.bookmark}
-        <span class="bottombar-btn-label">Mark</span>
+        <span class="bottombar-btn-label">书签</span>
       </button>
     </div>
   </div>`;
@@ -1449,7 +1503,7 @@ function renderParagraphs() {
   if (!state.paragraphs || state.paragraphs.length === 0) {
     return `<div class="empty-state">
       <div class="empty-glyph">§</div>
-      <div class="empty-text">no paragraphs on this page</div>
+      <div class="empty-text">这一页没有可显示的正文</div>
     </div>`;
   }
 
@@ -1607,21 +1661,21 @@ function renderAnnotationsOverview() {
   return `
   <div class="reader-topbar">
     <div class="reader-topbar-left">
-      <button class="nav-back" onclick="backToReader()">${SVG.chevronLeft} Reader</button>
+      <button class="nav-back" onclick="backToReader()">${SVG.chevronLeft} 返回正文</button>
     </div>
-    <div class="reader-topbar-title">Annotations</div>
+    <div class="reader-topbar-title">共读批注</div>
     <div class="reader-topbar-right"></div>
   </div>
   <div class="folio fade-in">
     <div class="overview-filter">
-      ${filterBtn('All', null)}
-      ${filterBtn('Highlights', 'highlight')}
-      ${filterBtn('Notes', 'note')}
+      ${filterBtn('全部', null)}
+      ${filterBtn('划线', 'highlight')}
+      ${filterBtn('批注', 'note')}
       ${filterBtn('音音', 'yinyin')}
       ${filterBtn(KIERAN_LABEL, 'kieran')}
     </div>
     ${sortedPids.length === 0
-      ? `<div class="empty-state"><div class="empty-glyph">§</div><div class="empty-text">no annotations</div></div>`
+      ? `<div class="empty-state"><div class="empty-glyph">§</div><div class="empty-text">还没有留下批注</div></div>`
       : sortedPids.map(pid => {
         const items = grouped[pid];
         const highlights = items.filter(a => a.type === 'highlight');
@@ -1694,14 +1748,14 @@ function renderVocabPage() {
   return `
   <div class="reader-topbar">
     <div class="reader-topbar-left">
-      <button class="nav-back" onclick="backToReader()">${SVG.chevronLeft} Reader</button>
+      <button class="nav-back" onclick="backToReader()">${SVG.chevronLeft} 返回正文</button>
     </div>
-    <div class="reader-topbar-title">Vocab</div>
+    <div class="reader-topbar-title">生词本</div>
     <div class="reader-topbar-right"></div>
   </div>
   <div class="folio fade-in">
     ${state.vocab.length === 0
-      ? `<div class="empty-state"><div class="empty-glyph">§</div><div class="empty-text">no vocab entries</div></div>`
+      ? `<div class="empty-state"><div class="empty-glyph">§</div><div class="empty-text">生词本还是空的</div></div>`
       : state.vocab.map(v => `
         <div class="vocab-entry">
           <div class="vocab-entry-body">
@@ -1801,11 +1855,11 @@ async function runSearch(query) {
   if (!state.currentBook) return;
   const info = document.getElementById('searchInfo');
   const container = document.getElementById('searchResults');
-  info.textContent = 'searching...';
+  info.textContent = '检索中…';
 
   try {
     const results = await api('/books/' + state.currentBook.id + '/search?q=' + encodeURIComponent(query));
-    info.textContent = results.length + ' results';
+    info.textContent = '找到 ' + results.length + ' 处';
 
     if (results.length === 0) {
       container.innerHTML = '';
@@ -1830,7 +1884,7 @@ async function runSearch(query) {
         + '</button>';
     }).join('');
   } catch(e) {
-    info.textContent = 'search failed';
+    info.textContent = '检索失败，请稍后重试';
     container.innerHTML = '';
   }
 }
@@ -1882,11 +1936,11 @@ function renderTocPanel(panel) {
   const lastPid = currentParas.length > 0 ? currentParas[currentParas.length - 1].id : 0;
 
   if (toc.length === 0) {
-    panel.innerHTML = '<div class="toc-panel-header"><span class="toc-panel-title">Contents</span><button class="toc-panel-close" onclick="toggleTocPanel()">\u00d7</button></div><div class="toc-empty">No table of contents available</div>';
+    panel.innerHTML = '<div class="toc-panel-header"><span class="toc-panel-title">目录</span><button class="toc-panel-close" onclick="toggleTocPanel()">\u00d7</button></div><div class="toc-empty">这本书没有可用目录</div>';
     return;
   }
 
-  let html = '<div class="toc-panel-header"><span class="toc-panel-title">Contents</span><button class="toc-panel-close" onclick="toggleTocPanel()">\u00d7</button></div>';
+  let html = '<div class="toc-panel-header"><span class="toc-panel-title">目录</span><button class="toc-panel-close" onclick="toggleTocPanel()">\u00d7</button></div>';
   for (const item of toc) {
     const isActive = item.paragraph_id >= firstPid && item.paragraph_id <= lastPid;
     const levelClass = item.level > 0 ? ' level-' + Math.min(item.level, 2) : '';

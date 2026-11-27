@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 520">
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#c4c4b7"/><stop offset=".5" stop-color="#7f8b80"/><stop offset="1" stop-color="#4b574f"/></linearGradient>
+    <filter id="w"><feTurbulence baseFrequency=".16 .72" numOctaves="2" seed="22"/><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 .12 0"/></filter>
+  </defs>
+  <rect width="360" height="520" fill="url(#sea)"/>
+  <g fill="none" stroke="#ebe5d8" stroke-linecap="round" opacity=".48"><path d="M30 186c72 12 130 9 202-6 43-9 76-9 113 0"/><path d="M6 223c65-8 116-4 167 8 66 16 118 17 178 2"/><path d="M24 272c72 8 129 4 190-9 49-11 91-7 132 4"/><path d="M2 326c59-15 111-15 165 0 62 18 121 18 186-1"/><path d="M26 386c69 8 129 4 190-9 44-10 86-6 127 5"/></g>
+  <circle cx="82" cy="110" r="45" fill="#d9c8aa" opacity=".72"/>
+  <rect width="360" height="520" filter="url(#w)" opacity=".42"/>
+</svg>

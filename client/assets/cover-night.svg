@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 520">
+  <defs><filter id="r"><feTurbulence baseFrequency=".5" numOctaves="3" seed="19"/><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 .11 0"/></filter></defs>
+  <rect width="360" height="520" fill="#343a34"/>
+  <circle cx="238" cy="148" r="58" fill="#cfaa74" opacity=".88"/>
+  <path d="M0 310c62-58 123-79 188-53 62 25 111 14 172-33v296H0z" fill="#566052"/>
+  <path d="M0 386c74-47 132-45 195-14 55 27 107 22 165-14v162H0z" fill="#232822"/>
+  <path d="M48 445c62-21 121-20 177 1 47 18 88 15 120 3" fill="none" stroke="#7b8374" stroke-width="2" opacity=".42"/>
+  <rect width="360" height="520" filter="url(#r)" opacity=".32"/>
+</svg>
