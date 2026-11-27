@@ -3,6 +3,7 @@ import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import express from "express";
+import { createEvents } from "./chatgpt-events.mjs";
 import multer from "multer";
 import { randomUUID, createHash, timingSafeEqual } from "crypto";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, renameSync } from "fs";
@@ -45,7 +46,9 @@ async function withFileLock(file, fn) {
 }
 
 // --- InKieran 事件推送 ---
+const chatgptEvents = createEvents({dataDir: DATA_DIR});
 function pushEvent(event) {
+  void chatgptEvents.publish(event).catch(() => console.error("Event delivery failed"));
   if (!INKIERAN_PUSH_URL) return;
   const headers = { "Content-Type": "application/json" };
   if (INKIERAN_PUSH_TOKEN) headers.Authorization = `Bearer ${INKIERAN_PUSH_TOKEN}`;
@@ -105,7 +108,10 @@ function activityTimeLabel(iso, now = new Date()) {
 }
 
 // --- Data helpers ---
-function bookPath(id) { return `${DATA_DIR}/${id}.json`; }
+function bookPath(id) {
+  if (typeof id !== "string" || !/^[a-f0-9]{8}$/i.test(id)) throw Error("Invalid book ID");
+  return `${DATA_DIR}/${id}.json`;
+}
 function pdfPath(id) { return resolve(DATA_DIR, "pdfs", `${id}.pdf`); }
 function wordsPath(id) { return resolve(DATA_DIR, "words", `${id}.json`); }
 
@@ -351,6 +357,7 @@ function readingStatus() {
 // --- MCP Server ---
 function createMcp() {
   const server = new McpServer({ name: "tasogare", version: "1.0.0" });
+  server.server.registerCapabilities({ events: {} });
 
   server.tool("list_books", "书架列表", {}, async () => {
     const books = listBooks();
@@ -673,6 +680,7 @@ app.use((req, res, next) => { console.log(`[DEBUG] ${req.method} ${req.path}`); 
 // 放行：/health（探活）、/mcp* 与 OAuth 端点（MCP 走自己的 Bearer token）。
 const AUTH_KEY = process.env.TASOGARE_AUTH_KEY || "";
 const AUTH_COOKIE = AUTH_KEY ? createHash("sha256").update(AUTH_KEY).digest("hex") : "";
+if (process.env.NODE_ENV === "production" && (!AUTH_KEY || AUTH_KEY.length < 24 || MCP_AUTH_TOKEN.length < 32 || AUTH_KEY === MCP_AUTH_TOKEN || !process.env.PUBLIC_BASE_URL)) throw Error("Production requires separate strong TASOGARE_AUTH_KEY, MCP_AUTH_TOKEN, PUBLIC_BASE_URL");
 
 function safeEqual(a, b) {
   const ba = Buffer.from(String(a)), bb = Buffer.from(String(b));
@@ -1017,7 +1025,7 @@ app.post("/api/books/:id/annotations", async (req, res) => {
       }
       book.annotations.push(annot);
       saveBook(book);
-      pushEvent(pushPayload);
+      pushEvent({ ...pushPayload, annotation_id: annot.id, ...(annot.quote ? {quote: annot.quote} : {}) });
       return { status: 200, body: annot };
     });
     res.status(result.status).json(result.body);
@@ -1034,6 +1042,7 @@ app.post("/api/books/:id/bell", (req, res) => {
 
   const payload = {
     type: "bell",
+    annotation_id: annotation.id,
     author: "音音",
     book_id: book.id,
     book_title: book.title,
@@ -1191,7 +1200,7 @@ app.post("/api/books/:id/vocab", async (req, res) => {
       };
       book.vocab.push(entry);
       saveBook(book);
-      pushEvent({ type: "vocab", author: "音音", book_id: book.id, book_title: book.title, word: entry.word });
+      pushEvent({ type: "vocab", author: "音音", book_id: book.id, book_title: book.title, word: entry.word, annotation_id: entry.id });
       return { status: 200, body: entry };
     });
     res.status(result.status).json(result.body);
@@ -1283,6 +1292,7 @@ app.post("/api/reindex", (req, res) => {
 
 // --- OAuth Resource Metadata & Bearer Token Auth ---
 function externalBaseUrl(req) {
+  if (process.env.PUBLIC_BASE_URL) return new URL(process.env.PUBLIC_BASE_URL).origin;
   const proto = req.headers["x-forwarded-proto"] || "https";
   const host = req.headers["x-forwarded-host"] || req.headers.host;
   return `${proto}://${host}`;
@@ -1315,53 +1325,33 @@ app.get("/.well-known/oauth-protected-resource/mcp", (req, res) => {
 
 // --- OAuth 2.1 Minimal Flow ---
 const pendingCodes = new Map();
-
+const clients = new Map();
+function safeRedirect(raw) { try { const u=new URL(raw); return u.protocol==="https:"&&!u.username&&!u.password&&!u.hash; } catch {return false;} }
+function esc(s) {return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);}
 app.get("/.well-known/oauth-authorization-server", (req, res) => {
-  const baseUrl = externalBaseUrl(req);
-  res.json({
-    issuer: baseUrl,
-    authorization_endpoint: `${baseUrl}/authorize`,
-    token_endpoint: `${baseUrl}/token`,
-    registration_endpoint: `${baseUrl}/register`,
-    response_types_supported: ["code"],
-    grant_types_supported: ["authorization_code"],
-    code_challenge_methods_supported: ["S256"],
-    token_endpoint_auth_methods_supported: ["none"],
-  });
+ const baseUrl=externalBaseUrl(req);res.json({issuer:baseUrl,authorization_endpoint:baseUrl+"/authorize",token_endpoint:baseUrl+"/token",registration_endpoint:baseUrl+"/register",response_types_supported:["code"],grant_types_supported:["authorization_code"],code_challenge_methods_supported:["S256"],token_endpoint_auth_methods_supported:["none"]});
 });
-
-app.post("/register", (req, res) => {
-  const clientId = randomUUID();
-  res.status(201).json({
-    client_id: clientId,
-    client_name: req.body.client_name || "MCP Client",
-    redirect_uris: req.body.redirect_uris || [],
-  });
+app.post("/register", (req,res)=>{
+ const uris=req.body?.redirect_uris;if(!Array.isArray(uris)||!uris.length||uris.length>10||!uris.every(safeRedirect)||clients.size>=500)return res.status(400).json({error:"invalid_redirect_uri"});
+ const client_id=randomUUID();clients.set(client_id,uris);res.status(201).json({client_id,redirect_uris:uris,token_endpoint_auth_method:"none",grant_types:["authorization_code"],response_types:["code"]});
 });
-
-app.get("/authorize", (req, res) => {
-  const { response_type, client_id, redirect_uri, code_challenge, code_challenge_method, state } = req.query;
-  if (response_type !== "code" || !redirect_uri) return res.status(400).send("Invalid request");
-  const code = randomUUID();
-  pendingCodes.set(code, { client_id, redirect_uri, code_challenge, code_challenge_method, created: Date.now() });
-  setTimeout(() => pendingCodes.delete(code), 300000);
-  const url = new URL(redirect_uri);
-  url.searchParams.set("code", code);
-  if (state) url.searchParams.set("state", state);
-  res.redirect(302, url.toString());
+function validAuth(p){return p.response_type==="code"&&typeof p.client_id==="string"&&clients.get(p.client_id)?.includes(p.redirect_uri)&&p.code_challenge_method==="S256"&&typeof p.code_challenge==="string"&&/^[A-Za-z0-9_-]{43}$/.test(p.code_challenge);}
+const authFields=["response_type","client_id","redirect_uri","code_challenge","code_challenge_method","state"];
+app.get("/authorize",(req,res)=>{
+ if(!validAuth(req.query))return res.status(400).send("Invalid authorization request");
+ res.set({"Cache-Control":"no-store","Content-Security-Policy":"default-src 'none'; form-action 'self'; frame-ancestors 'none'","Referrer-Policy":"no-referrer"});
+ res.type("html").send('<!doctype html><meta charset="utf-8"><title>Tasogare authorization</title><h1>Authorize private bookshelf access</h1><p>Enter your Tasogare access key to grant the application access to your books and notes.</p><form method="post" action="/authorize">'+authFields.map(k=>'<input type="hidden" name="'+k+'" value="'+esc(req.query[k])+'">').join("")+'<label>Access key <input name="access_key" type="password" required autocomplete="current-password"></label><button>Authorize</button></form>');
 });
-
-app.post("/token", express.urlencoded({ extended: false }), (req, res) => {
-  const { grant_type, code, code_verifier } = req.body;
-  if (grant_type !== "authorization_code") return res.status(400).json({ error: "unsupported_grant_type" });
-  const pending = pendingCodes.get(code);
-  if (!pending) return res.status(400).json({ error: "invalid_grant" });
-  pendingCodes.delete(code);
-  if (pending.code_challenge && code_verifier) {
-    const expected = createHash("sha256").update(code_verifier).digest("base64url");
-    if (expected !== pending.code_challenge) return res.status(400).json({ error: "invalid_grant", error_description: "PKCE mismatch" });
-  }
-  res.json({ access_token: MCP_AUTH_TOKEN, token_type: "Bearer", expires_in: 86400 });
+app.post("/authorize",express.urlencoded({extended:false}), (req,res)=>{
+ if(!AUTH_KEY||!MCP_AUTH_TOKEN||!safeEqual(req.body.access_key||"",AUTH_KEY))return res.status(403).send("Access denied");
+ if(!validAuth(req.body))return res.status(400).send("Invalid authorization request");
+ const code=randomUUID();const {client_id,redirect_uri,code_challenge,state}=req.body;pendingCodes.set(code,{client_id,redirect_uri,code_challenge});setTimeout(()=>pendingCodes.delete(code),300000).unref();
+ const u=new URL(redirect_uri);u.searchParams.set("code",code);if(state)u.searchParams.set("state",state);res.redirect(303,u.href);
+});
+app.post("/token",express.urlencoded({extended:false}),(req,res)=>{
+ const {grant_type,code,code_verifier,client_id,redirect_uri}=req.body;const pending=pendingCodes.get(code);
+ if(grant_type!=="authorization_code"||!pending||pending.client_id!==client_id||pending.redirect_uri!==redirect_uri||typeof code_verifier!=="string"||!safeEqual(createHash("sha256").update(code_verifier).digest("base64url"),pending.code_challenge))return res.status(400).json({error:"invalid_grant"});
+ pendingCodes.delete(code);res.set("Cache-Control","no-store").json({access_token:MCP_AUTH_TOKEN,token_type:"Bearer"});
 });
 
 // --- MCP dual transport ---
@@ -1378,7 +1368,7 @@ app.use("/mcp", (req, res, next) => {
   next();
 });
 
-app.post("/mcp/sse", async (req, res) => {
+app.post(["/mcp", "/mcp/sse"], chatgptEvents.middleware, async (req, res) => {
   const sessionId = req.headers["mcp-session-id"];
   if (sessionId && transports[sessionId]) {
     const t = transports[sessionId].transport;
@@ -1401,6 +1391,7 @@ app.post("/mcp/sse", async (req, res) => {
   const mcpServer = createMcp();
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: () => randomUUID(),
+    enableJsonResponse: true,
     onsessioninitialized: (sid) => { transports[sid] = { transport, mcpServer }; }
   });
   transport.onclose = () => {
@@ -1412,13 +1403,13 @@ app.post("/mcp/sse", async (req, res) => {
 });
 
 // 客户端关会话（InKieran 门房每次转调开一个、调完就关）
-app.delete("/mcp/sse", async (req, res) => {
+app.delete(["/mcp", "/mcp/sse"], async (req, res) => {
   const t = transports[req.headers["mcp-session-id"]]?.transport;
   if (!(t instanceof StreamableHTTPServerTransport)) { res.status(404).end(); return; }
   await t.handleRequest(req, res);
 });
 
-app.get("/mcp/sse", async (req, res) => {
+app.get(["/mcp", "/mcp/sse"], async (req, res) => {
   const sessionId = req.headers["mcp-session-id"];
   // 带 mcp-session-id 的 GET 一定来自 streamable-http 客户端；legacy SSE 客户端
   // （claude.ai）建流时不带这个头，它的 session 走 /mcp/messages?sessionId=。
