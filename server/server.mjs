@@ -1413,14 +1413,20 @@ function validAuth(p){return p.response_type==="code"&&typeof p.client_id==="str
 const authFields=["response_type","client_id","redirect_uri","code_challenge","code_challenge_method","state"];
 app.get("/authorize",(req,res)=>{
  if(!validAuth(req.query))return res.status(400).send("Invalid authorization request");
- res.set({"Cache-Control":"no-store","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; frame-ancestors 'none'","Referrer-Policy":"no-referrer"});
+ // A form POST redirects to the registered OAuth callback. Chromium can apply
+ // form-action to redirect targets as well as to the original form submission.
+ const callbackOrigin = new URL(req.query.redirect_uri).origin;
+ if (!/^https:\/\/[a-zA-Z0-9.-]+(?::[0-9]+)?$/.test(callbackOrigin)) return res.status(400).send("Invalid callback origin");
+ res.set({"Cache-Control":"no-store","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self' "+callbackOrigin+"; frame-ancestors 'none'","Referrer-Policy":"no-referrer"});
  res.type("html").send(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f2eee5"><title>黄昏 · 授权共读</title><style>
  *{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;padding:24px;background:#f2eee5 url('/assets/tasogare-dusk.webp') center/cover no-repeat;color:#30332d;font-family:"Songti SC",STSong,serif}body:before{content:"";position:fixed;inset:0;background:#f2eee5b8}main{position:relative;width:min(100%,430px);padding:40px;border:1px solid #30332d24;background:#f8f4eaf2;box-shadow:0 24px 58px #3c362b2e}.eyebrow{font:9px ui-monospace,Menlo,monospace;letter-spacing:.28em;color:#747c60}h1{margin:22px 0 10px;font-size:28px;font-weight:500;letter-spacing:.06em}p{margin:0;color:#6f7069;font:13px/1.8 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}form{margin-top:30px}label{font-size:12px;letter-spacing:.08em}input,button{width:100%;min-height:48px;margin-top:10px;border-radius:2px;font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}input{padding:0 14px;border:1px solid #30332d42;background:#f8f4ea;outline:0}input:focus{border-color:#747c60;box-shadow:0 0 0 3px #747c601a}button{border:0;background:#747c60;color:#f8f4ea;letter-spacing:.12em;cursor:pointer}.privacy{margin-top:20px;padding-top:16px;border-top:1px solid #30332d17;font-size:10px;color:#8d887e}@media(max-width:520px){main{padding:30px 24px}}
  </style></head><body><main><div class="eyebrow">TASOGARE · OAUTH</div><h1>授权访问私人书库</h1><p>此连接可读取书籍、阅读进度与共读批注。请输入书库访问密码确认。</p><form method="post" action="/authorize">${authFields.map(k=>'<input type="hidden" name="'+k+'" value="'+esc(req.query[k])+'">').join("")}<label>书库访问密码<input name="access_key" type="password" required autocomplete="current-password"></label><button>确认授权</button></form><div class="privacy">密码只用于本次授权确认，不会写入页面或返回给客户端。</div></main></body></html>`);
 });
 app.post("/authorize",express.urlencoded({extended:false}), (req,res)=>{
- if(!AUTH_KEY||!MCP_AUTH_TOKEN||!safeEqual(req.body.access_key||"",AUTH_KEY))return res.status(403).send("Access denied");
- if(!validAuth(req.body))return res.status(400).send("Invalid authorization request");
+ res.set("Cache-Control","no-store");
+ if(!AUTH_KEY||!MCP_AUTH_TOKEN||!safeEqual(req.body?.access_key||"",AUTH_KEY)){console.warn("[oauth] authorization denied");return res.status(403).type("html").send('<meta charset="utf-8"><p>书库密码不正确，请返回授权页面重试。</p>');}
+ if(!validAuth(req.body)){console.warn("[oauth] invalid authorization request");return res.status(400).type("html").send('<meta charset="utf-8"><p>授权请求已失效，请在 ChatGPT 中重新连接黄昏。</p>');}
+ console.log("[oauth] authorization approved; redirecting to registered callback");
  const code=randomUUID();const {client_id,redirect_uri,code_challenge,state}=req.body;pendingCodes.set(code,{client_id,redirect_uri,code_challenge});setTimeout(()=>pendingCodes.delete(code),300000).unref();
  const u=new URL(redirect_uri);u.searchParams.set("code",code);if(state)u.searchParams.set("state",state);res.redirect(303,u.href);
 });
