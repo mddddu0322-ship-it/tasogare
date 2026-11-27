@@ -32,6 +32,7 @@ let state = {
   annotations: [],
   bookmark: null,
   nightMode: localStorage.getItem('tasogare-night') === '1',
+  readerChromeVisible: true,
   loading: false,
   vocab: [],
   toc: [],
@@ -124,7 +125,11 @@ function getPosition(book) {
 function rememberView() {
   if (state.loading) return;
   if (state.view === 'reading' && state.currentBook) {
-    writeStored(SESSION_KEY, { view: 'reading', id: state.currentBook.id });
+    writeStored(SESSION_KEY, {
+      view: 'reading',
+      id: state.currentBook.id,
+      readerChromeVisible: state.readerChromeVisible,
+    });
   } else if (state.view === 'detail' && state.detailBook) {
     writeStored(SESSION_KEY, { view: 'detail', id: state.detailBook.id });
   } else if (state.view === 'shelf') {
@@ -272,8 +277,9 @@ async function openDetail(id) {
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
-async function openBook(id, jumpBookmark = false) {
+async function openBook(id, jumpBookmark = false, readerChromeVisible = true) {
   saveScroll();
+  state.readerChromeVisible = readerChromeVisible;
   state.loading = true; render();
   try {
     const book = await api('/books/' + id);
@@ -1118,10 +1124,197 @@ function backToReader() {
   restoreScroll(saved?.page === state.currentPage ? saved.scroll : 0);
 }
 
+// ===== IMMERSIVE READER CHROME =====
+const READER_CHROME_MOTION_MS = 230;
+const READER_TAP_MAX_MS = 480;
+const READER_TAP_MOVE_PX = 10;
+const READER_TAP_EXCLUDE = [
+  'a', 'button', 'input', 'textarea', 'select', 'label', '[contenteditable="true"]',
+  '.reader-topbar', '.reader-bottombar', '.page-nav', '.bookmark-ribbon',
+  '.sel-toolbar', '.annot-panel', '.annot-panel-backdrop', '.search-panel',
+  '.fontsize-panel', '.toc-panel', '.dialog-overlay', '.margin-note',
+  'mark.hl', '.vocab-underline', '.fid-zoom', '.textLayer .highlight',
+].join(',');
+
+let readerTapGesture = null;
+let readerTapCandidate = null;
+const readerPointers = new Set();
+let readerSelectionGuardUntil = 0;
+
+function applyReaderChromeState() {
+  const hidden = state.view === 'reading' && !state.readerChromeVisible;
+  document.body.classList.toggle('reader-chrome-hidden', hidden);
+}
+
+function captureReaderAnchor() {
+  const x = Math.round(window.innerWidth / 2);
+  const y = Math.round(window.innerHeight / 2);
+  const fromPoint = document.elementsFromPoint?.(x, y) || [];
+  let el = fromPoint.find(node => node.matches?.('.paragraph, #fidWrap'));
+  if (!el) {
+    // The viewport centre often falls in the paragraph gap. Anchor the nearest
+    // visible paragraph so collapsing the chrome does not move the current line.
+    el = [...document.querySelectorAll('.paragraph')]
+      .map(node => ({ node, rect: node.getBoundingClientRect() }))
+      .filter(({ rect }) => rect.bottom > 0 && rect.top < window.innerHeight)
+      .sort((a, b) => {
+        const distance = rect => rect.top <= y && rect.bottom >= y
+          ? 0
+          : Math.min(Math.abs(rect.top - y), Math.abs(rect.bottom - y));
+        return distance(a.rect) - distance(b.rect);
+      })[0]?.node;
+  }
+  if (!el) el = document.querySelector('.paragraph, #fidWrap, .page-nav');
+  return el ? { el, top: el.getBoundingClientRect().top } : null;
+}
+
+function holdReaderAnchor(anchor) {
+  if (!anchor?.el?.isConnected) return;
+  const startedAt = performance.now();
+  const keep = now => {
+    if (state.view !== 'reading' || !anchor.el.isConnected) return;
+    const delta = anchor.el.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(delta) > 0.25) window.scrollBy(0, delta);
+    if (now - startedAt < READER_CHROME_MOTION_MS + 34) {
+      requestAnimationFrame(keep);
+    } else {
+      saveScroll();
+    }
+  };
+  requestAnimationFrame(keep);
+}
+
+function setReaderChromeVisible(visible) {
+  if (state.view !== 'reading') return;
+  const next = !!visible;
+  if (state.readerChromeVisible === next) return;
+  const anchor = captureReaderAnchor();
+  state.readerChromeVisible = next;
+  applyReaderChromeState();
+  rememberView();
+  holdReaderAnchor(anchor);
+}
+
+function readerOverlayIsOpen() {
+  if (state.panelOpen) return true;
+  return !!document.querySelector(
+    '.annot-panel.open, .search-panel.visible, .fontsize-panel.visible, .toc-panel.visible, .dialog-overlay, .sel-toolbar.visible'
+  );
+}
+
+function isCentralReaderPoint(x, y) {
+  return x >= window.innerWidth * 0.12 && x <= window.innerWidth * 0.88 &&
+    y >= window.innerHeight * 0.17 && y <= window.innerHeight * 0.84;
+}
+
+function finishReaderTap(gesture) {
+  if (!gesture || state.view !== 'reading' || gesture.cancelled || gesture.multiTouch) return;
+  if (gesture.duration > READER_TAP_MAX_MS || gesture.moved) return;
+  if (Math.abs(window.scrollY - gesture.scrollY) > 4) return;
+  if (!isCentralReaderPoint(gesture.x, gesture.y)) return;
+  if (!(gesture.target instanceof Element) || gesture.target.closest(READER_TAP_EXCLUDE)) return;
+  if (readerOverlayIsOpen() || Date.now() < readerSelectionGuardUntil) return;
+  const selection = window.getSelection?.();
+  if (selection && !selection.isCollapsed && selection.toString().trim()) return;
+  // PDF annotations are opened by the existing hit-test click handler. A hit is not an immersive-mode tap.
+  if (isFid() && gesture.target.closest('#fidStage') && typeof fidHitTest === 'function' &&
+      fidHitTest(gesture.x, gesture.y)) return;
+  setReaderChromeVisible(!state.readerChromeVisible);
+}
+
+function initReaderChromeToggle() {
+  document.addEventListener('selectionchange', () => {
+    const selection = window.getSelection?.();
+    if (selection && !selection.isCollapsed && selection.toString().trim()) {
+      readerSelectionGuardUntil = Date.now() + 900;
+    }
+  });
+
+  document.addEventListener('pointerdown', e => {
+    readerPointers.add(e.pointerId);
+    if (state.view !== 'reading' || (e.button != null && e.button !== 0)) return;
+    if (readerTapGesture) {
+      readerTapGesture.multiTouch = true;
+      return;
+    }
+    const selection = window.getSelection?.();
+    readerTapGesture = {
+      pointerId: e.pointerId,
+      target: e.target,
+      startX: e.clientX,
+      startY: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      startedAt: performance.now(),
+      scrollY: window.scrollY,
+      moved: false,
+      multiTouch: readerPointers.size > 1,
+      cancelled: !!(selection && !selection.isCollapsed && selection.toString().trim()),
+    };
+  }, { passive: true });
+
+  document.addEventListener('pointermove', e => {
+    const gesture = readerTapGesture;
+    if (!gesture || gesture.pointerId !== e.pointerId) return;
+    gesture.x = e.clientX;
+    gesture.y = e.clientY;
+    if (Math.hypot(e.clientX - gesture.startX, e.clientY - gesture.startY) > READER_TAP_MOVE_PX) {
+      gesture.moved = true;
+    }
+    if (readerPointers.size > 1) gesture.multiTouch = true;
+  }, { passive: true });
+
+  document.addEventListener('pointerup', e => {
+    readerPointers.delete(e.pointerId);
+    const gesture = readerTapGesture;
+    if (!gesture || gesture.pointerId !== e.pointerId) return;
+    gesture.x = e.clientX;
+    gesture.y = e.clientY;
+    gesture.duration = performance.now() - gesture.startedAt;
+    readerTapGesture = null;
+    readerTapCandidate = gesture;
+    setTimeout(() => {
+      if (readerTapCandidate === gesture) readerTapCandidate = null;
+    }, 700);
+  }, { passive: true });
+
+  // Click is emitted after pointerup and after the existing annotation handler.
+  // Classifying here lets a highlight open its sheet before immersive mode is considered.
+  document.addEventListener('click', e => {
+    const gesture = readerTapCandidate;
+    readerTapCandidate = null;
+    if (gesture) {
+      gesture.target = e.target;
+      finishReaderTap(gesture);
+      return;
+    }
+    // Accessibility activation and a few WebViews can emit a trusted click without PointerEvents.
+    // Scroll gestures do not produce click, while long-press selection is stopped by the selection guard.
+    if (e.detail !== 1) return;
+    finishReaderTap({
+      target: e.target,
+      x: e.clientX,
+      y: e.clientY,
+      duration: 0,
+      scrollY: window.scrollY,
+      moved: false,
+      multiTouch: false,
+      cancelled: false,
+    });
+  });
+
+  document.addEventListener('pointercancel', e => {
+    readerPointers.delete(e.pointerId);
+    if (readerTapGesture?.pointerId === e.pointerId) readerTapGesture = null;
+    readerTapCandidate = null;
+  }, { passive: true });
+}
+
 // ===== RENDER =====
 function render() {
   const app = document.getElementById('app');
   document.body.dataset.view = state.view;
+  applyReaderChromeState();
   if (state.nightMode) {
     document.body.classList.add('night-mode');
     document.querySelector('.night-toggle').textContent = '☾';
@@ -2138,12 +2331,16 @@ async function init() {
     document.documentElement.style.setProperty('--reader-font-size', savedFs + 'px');
   }
   initSelectionHandler();
+  initReaderChromeToggle();
   initFontsize();
   initSearch();
   const session = readStored(SESSION_KEY);
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   if (session?.id && session.view === 'reading') {
-    try { await openBook(session.id); return; } catch {}
+    try {
+      await openBook(session.id, false, session.readerChromeVisible !== false);
+      return;
+    } catch {}
   } else if (session?.id && session.view === 'detail') {
     try { await openDetail(session.id); if (state.view === 'detail') return; } catch {}
   }

@@ -2761,3 +2761,73 @@ body, button, input, textarea, select { font-family: var(--font-song); }
 .detail-title-edit { flex: 0 0 44px; width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink2); background: transparent; border: 0; border-radius: 2px; cursor: pointer; }
 .detail-title-edit svg { width: 17px; height: 17px; }
 .detail-title-edit:hover, .detail-title-edit:focus-visible { color: var(--ink1); background: var(--jade-soft); }
+
+/* Immersive reader chrome. The class changes without rebuilding the book page. */
+body[data-view="reading"] {
+  --reader-topbar-flow: calc(55px + env(safe-area-inset-top, 0px));
+}
+.reader-topbar {
+  transition:
+    opacity 210ms var(--ease),
+    transform 230ms var(--ease),
+    margin-bottom 230ms var(--ease),
+    background 230ms var(--ease),
+    border-color 230ms var(--ease),
+    box-shadow 230ms var(--ease);
+  will-change: transform, opacity, margin-bottom;
+}
+.reader-progress {
+  overflow: hidden;
+  transition: height 210ms var(--ease), opacity 180ms var(--ease);
+}
+.reader-bottombar {
+  transition:
+    opacity 200ms var(--ease),
+    transform 230ms var(--ease),
+    background 230ms var(--ease),
+    box-shadow 230ms var(--ease);
+  will-change: transform, opacity;
+}
+.bookmark-ribbon {
+  transition: opacity 180ms var(--ease), transform 230ms var(--ease);
+}
+.reader-folio {
+  transition: margin-top 230ms var(--ease), margin-bottom 230ms var(--ease);
+}
+
+body[data-view="reading"].reader-chrome-hidden .reader-topbar {
+  margin-bottom: calc(-1 * var(--reader-topbar-flow));
+  opacity: 0;
+  transform: translateY(calc(-100% - env(safe-area-inset-top, 0px)));
+  border-color: transparent;
+  box-shadow: none;
+  pointer-events: none;
+}
+body[data-view="reading"].reader-chrome-hidden .reader-progress {
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+body[data-view="reading"].reader-chrome-hidden .reader-bottombar {
+  opacity: 0;
+  transform: translate(-50%, calc(100% + 28px + env(safe-area-inset-bottom, 0px)));
+  pointer-events: none;
+}
+body[data-view="reading"].reader-chrome-hidden .bookmark-ribbon {
+  opacity: 0;
+  transform: translateY(-18px);
+  pointer-events: none;
+}
+body[data-view="reading"].reader-chrome-hidden .reader-folio {
+  margin-top: 8px;
+  margin-bottom: max(18px, env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 600px) {
+  body[data-view="reading"] { --reader-topbar-flow: calc(52px + env(safe-area-inset-top, 0px)); }
+  body[data-view="reading"].reader-chrome-hidden .reader-folio {
+    min-height: 100svh;
+    margin-top: 0;
+    margin-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  }
+}
