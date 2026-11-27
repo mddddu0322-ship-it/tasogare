@@ -4,6 +4,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import express from "express";
 import { createEvents } from "./chatgpt-events.mjs";
+import { createPersistence } from "./persistence.mjs";
 import multer from "multer";
 import { randomUUID, createHash, timingSafeEqual } from "crypto";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, renameSync } from "fs";
@@ -46,7 +47,9 @@ async function withFileLock(file, fn) {
 }
 
 // --- InKieran 事件推送 ---
-const chatgptEvents = createEvents({dataDir: DATA_DIR});
+const persistence = createPersistence(DATA_DIR);
+persistence.restore();
+const chatgptEvents = createEvents({dataDir: DATA_DIR, persistWrite: persistence.write});
 function pushEvent(event) {
   void chatgptEvents.publish(event).catch(() => console.error("Event delivery failed"));
   if (!INKIERAN_PUSH_URL) return;
@@ -224,9 +227,7 @@ function loadBook(id) {
 
 function saveBook(book) {
   const p = bookPath(book.id);
-  const tmp = p + '.tmp';
-  writeFileSync(tmp, JSON.stringify(book, null, 2), "utf-8");
-  renameSync(tmp, p);
+  persistence.write(p, JSON.stringify(book, null, 2), "utf-8");
 }
 
 function computePages(paragraphs) {
@@ -671,7 +672,7 @@ function createMcp() {
 
 // --- Express ---
 const app = express();
-const upload = multer({ dest: UPLOAD_DIR, limits: { fileSize: 150 * 1024 * 1024 } });
+const upload = multer({ dest: UPLOAD_DIR, limits: { fileSize: 40 * 1024 * 1024 } });
 app.use((req, res, next) => { console.log(`[DEBUG] ${req.method} ${req.path}`); next(); });
 
 // --- 私密站极简 auth ---
@@ -792,15 +793,15 @@ app.post("/api/upload-book", upload.single("file"), async (req, res) => {
           };
           const dstPdf = pdfPath(id);
           const dstWords = wordsPath(id);
-          writeFileSync(dstWords, JSON.stringify(wordsPayload), "utf-8");
+          persistence.write(dstWords, JSON.stringify(wordsPayload), "utf-8");
           rememberWords(id, wordsPayload);
-          renameSync(safePath, dstPdf);
+          persistence.move(safePath, dstPdf);
           saveBook(book);
           return res.json({ ok: true, id, title, mode: "fidelity", paragraph_count: 0, page_count: pageTexts.length });
         } catch (e) {
           try { unlinkSync(safePath); } catch {}
-          try { unlinkSync(pdfPath(id)); } catch {}
-          try { unlinkSync(wordsPath(id)); } catch {}
+          try { persistence.remove(pdfPath(id)); } catch {}
+          try { persistence.remove(wordsPath(id)); } catch {}
           wordsCache.delete(id);
           return res.status(500).json({ error: `PDF fidelity extraction failed: ${e.message}` });
         }
@@ -1257,10 +1258,10 @@ app.delete("/api/books/:id", async (req, res) => {
       const p = bookPath(req.params.id);
       if (!existsSync(p)) return { status: 404, body: { error: "Not found" } };
       const book = loadBook(req.params.id);
-      unlinkSync(p);
+      persistence.remove(p);
       if (book && isFidelityBook(book)) {
-        try { unlinkSync(pdfPath(book.id)); } catch {}
-        try { unlinkSync(wordsPath(book.id)); } catch {}
+        try { persistence.remove(pdfPath(book.id)); } catch {}
+        try { persistence.remove(wordsPath(book.id)); } catch {}
         wordsCache.delete(book.id);
       }
       return { status: 200, body: { ok: true } };
