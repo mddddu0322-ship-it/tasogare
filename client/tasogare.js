@@ -298,12 +298,21 @@ async function deleteBook(id) {
 }
 
 async function renameBook(id) {
-  showDialog('重命名', '输入新书名', '', async (name) => {
-    if (!name) return;
-    await api(`/books/${id}/title`, { method: 'PUT', body: JSON.stringify({ title: name }) });
-    if (state.currentBook?.id === id) state.currentBook.title = name;
-    if (state.detailBook?.id === id) state.detailBook.title = name;
-    await loadBooks();
+  const book = [state.detailBook, state.currentBook, ...state.books].find(b => b?.id === id);
+  const originalTitle = book?.title || '';
+  showDialog('编辑书名', '编辑书名', originalTitle, async (name) => {
+    const title = (name || '').trim();
+    if (!title || title === originalTitle) return;
+    try {
+      const saved = await api(`/books/${id}/title`, { method: 'PUT', body: JSON.stringify({ title }) });
+      if (state.currentBook?.id === id) state.currentBook.title = saved.title;
+      if (state.detailBook?.id === id) state.detailBook.title = saved.title;
+      const shelfBook = state.books.find(b => b.id === id);
+      if (shelfBook) shelfBook.title = saved.title;
+      render();
+    } catch (e) {
+      alert('书名保存失败，请重试。');
+    }
   });
 }
 
@@ -1167,7 +1176,10 @@ function renderDetail() {
       ${renderBookCover(b, 'detail-cover')}
       <div class="detail-copy">
         <div class="detail-kicker">TASOGARE EDITION</div>
-        <div class="detail-title">${esc(b.title)}</div>
+        <div class="detail-title-row">
+          <div class="detail-title">${esc(b.title)}</div>
+          <button type="button" class="detail-title-edit" onclick="renameBook('${b.id}')" title="编辑书名" aria-label="编辑书名">${SVG.pencil}</button>
+        </div>
         ${metaParts.length ? `<div class="detail-meta">${metaParts.join(' · ')}</div>` : ''}
       </div>
     </div>
