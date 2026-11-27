@@ -2736,7 +2736,7 @@ body[data-view="vocab"] .folio { max-width: 760px; padding-top: 34px; padding-bo
 
 /* Unified Song-style typography, including interface controls. PDF geometry is unchanged. */
 :root {
-  --font-song: 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', 'Noto Serif CJK SC', SimSun, STSong, 'FangSong', serif;
+  --font-song: 'Cormorant Garamond', 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', 'Noto Serif CJK SC', SimSun, STSong, 'FangSong', serif;
   --font-display: var(--font-song);
   --font-reading: var(--font-song);
   --font-mono: var(--font-song);
