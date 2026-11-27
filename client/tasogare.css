@@ -2754,3 +2754,10 @@ body, button, input, textarea, select { font-family: var(--font-song); }
 .night-mode .shelf-hero .brand-note,
 .night-mode .shelf-hero .brand-eyebrow { color: #d2dfc2; }
 .night-mode .shelf-hero .brand-rule { background: #b5c6a4; }
+
+/* Book title editing: an explicit touch-friendly control next to the title. */
+.detail-title-row { display: flex; align-items: flex-start; gap: 6px; }
+.detail-title-row .detail-title { min-width: 0; overflow-wrap: anywhere; }
+.detail-title-edit { flex: 0 0 44px; width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink2); background: transparent; border: 0; border-radius: 2px; cursor: pointer; }
+.detail-title-edit svg { width: 17px; height: 17px; }
+.detail-title-edit:hover, .detail-title-edit:focus-visible { color: var(--ink1); background: var(--jade-soft); }
