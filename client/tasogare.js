@@ -2,6 +2,8 @@ const API = '/api';
 const PAGES_SIZE = 30;
 
 const SVG = {
+  reply: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3 2.5 7l4 4M3 7h6a4 4 0 0 1 4 4v1"/></svg>',
+  search: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="6.7" cy="6.7" r="4.2"/><path d="m10 10 3.5 3.5"/></svg>',
   chevronLeft: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M10 3L5 8l5 5"/></svg>',
   chevronRight: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M6 3l5 5-5 5"/></svg>',
   chevronDown: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M3 6l5 5 5-5"/></svg>',
@@ -778,12 +780,12 @@ function renderNoteWithReplies(note, allNotes, hlText, depth) {
   const delBtn = canDelete
     ? '<button class="annot-panel-item-del" data-id="' + esc(note.id) + '" data-type="note" title="删除" style="position:static;margin-left:auto;flex-shrink:0">&times;</button>'
     : '';
-  const replyBtn = '<button class="annot-panel-item-action" onclick="beginPanelReply(\'' + esc(note.id) + '\')" title="回复">↩</button>';
+  const replyBtn = '<button class="annot-panel-item-action" onclick="beginPanelReply(\'' + esc(note.id) + '\')" title="回复" aria-label="回复">' + SVG.reply + '</button>';
   const editBtn = canDelete
     ? '<button class="annot-panel-item-action" onclick="beginPanelEdit(\'' + esc(note.id) + '\')" title="编辑">编辑</button>'
     : '';
   const displayText = hlText ? cleanNoteText(note.text || '', hlText) : (note.text || '');
-  const replyIcon = depth > 0 ? '<span style="font-size:8px;color:var(--ink4);margin-right:3px">&#8617;</span>' : '';
+  const replyIcon = depth > 0 ? '<span class="reply-mark" aria-hidden="true">' + SVG.reply + '</span>' : '';
   const indent = depth > 0 ? 'padding-left:12px;' : '';
   const replies = allNotes.filter(r => r.reply_to === note.id);
 
@@ -1646,7 +1648,7 @@ function renderDetailReply(note, allNotes, hlText, depth) {
   const dateStr = note.created_at ? note.created_at.substring(0, 10) : '';
   const displayText = hlText ? cleanNoteText(note.text || '', hlText) : (note.text || '');
   const indent = depth > 0 ? 'padding-left:12px;' : '';
-  const replyIcon = depth > 0 ? '<span style="font-size:8px;color:var(--ink4);margin-right:3px">&#8617;</span>' : '';
+  const replyIcon = depth > 0 ? '<span class="reply-mark" aria-hidden="true">' + SVG.reply + '</span>' : '';
   const replies = allNotes.filter(r => r.reply_to === note.id);
 
   let html = `<div style="border-top:0.5px solid var(--border-soft);padding:4px 0;${indent}">
@@ -1713,7 +1715,7 @@ function renderReading() {
     <div class="reader-topbar-title">${esc(b.title)}</div>
     <div class="reader-topbar-right reader-topbar-actions">
       <button class="nav-btn subtle" onclick="openBookmarkPanel()" title="书签列表" aria-label="书签列表">${SVG.bookmark}<span class="topbar-count">${state.bookmarks.length || ''}</span></button>
-      <button class="nav-btn subtle" onclick="openSearch()" title="全文检索" aria-label="全文检索" style="font-size:14px">⚲</button>
+      <button class="nav-btn subtle" onclick="openSearch()" title="全文检索" aria-label="全文检索" style="font-size:14px">${SVG.search}</button>
     </div>
   </div>
   <div class="reader-progress"><div class="reader-progress-fill" style="width:${pct}%"></div></div>
@@ -1771,7 +1773,7 @@ function renderReadingFidelity(b, pct) {
     <div class="reader-topbar-title">${esc(b.title)}</div>
     <div class="reader-topbar-right reader-topbar-actions">
       <button class="nav-btn subtle" onclick="openBookmarkPanel()" title="书签列表" aria-label="书签列表">${SVG.bookmark}<span class="topbar-count">${state.bookmarks.length || ''}</span></button>
-      <button class="nav-btn subtle" onclick="openSearch()" title="全文检索" aria-label="全文检索" style="font-size:14px">⚲</button>
+      <button class="nav-btn subtle" onclick="openSearch()" title="全文检索" aria-label="全文检索" style="font-size:14px">${SVG.search}</button>
     </div>
   </div>
   <div class="reader-progress"><div class="reader-progress-fill" style="width:${pct}%"></div></div>
@@ -2163,7 +2165,7 @@ function renderAnnotationsOverview() {
             for (const r of replies) {
               const rKieran = r.author === '克先生';
               notesHtml += '<div style="border-top:0.5px solid var(--border-soft);padding:4px 0 4px 12px">';
-              notesHtml += '<div class="overview-annot-author" style="color:var(--' + (rKieran?'accent':'jade') + ')"><span style="font-size:8px;color:var(--ink4);margin-right:3px">&#8617;</span>' + (rKieran ? KIERAN_LABEL : READER_LABEL) + '</div>';
+              notesHtml += '<div class="overview-annot-author" style="color:var(--' + (rKieran?'accent':'jade') + ')"><span class="reply-mark" aria-hidden="true">' + SVG.reply + '</span>' + (rKieran ? KIERAN_LABEL : READER_LABEL) + '</div>';
               notesHtml += '<div class="overview-annot-text">' + esc(r.text || '') + '</div></div>';
             }
           }
