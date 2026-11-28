@@ -3183,3 +3183,30 @@ button.overview-jump:focus-visible { color: var(--ink1); }
   * { scrollbar-width: none; }
   *::-webkit-scrollbar { width: 0; height: 0; }
 }
+
+/* Reading traces: a book's fore-edge, with real page positions and separate ink tracks. */
+.trace-inner { padding: 0 22px 20px; }
+.trace-role { --trace-ink: var(--jade); }
+.trace-role.trace-kieran { --trace-ink: var(--accent); }
+.trace-legend { display:flex; align-items:center; gap:7px; color:var(--ink2); font-size:12px; }
+.trace-dot { width:7px; height:7px; border-radius:50%; background:var(--trace-ink); }
+.trace-role-count { margin-left:auto; color:var(--ink3); font-size:10px; }
+.trace-lanes { margin: 0 17px; }
+.trace-lane { position:relative; height:36px; }
+.trace-lane.trace-empty { height:10px; }
+.trace-mark { position:absolute; left:var(--trace-x); transform:translateX(-50%); top:0; width:30px; height:36px; display:flex; align-items:center; justify-content:center; gap:2px; padding:0; border:0; background:transparent; color:var(--trace-ink); cursor:pointer; }
+.trace-mark span { display:block; width:5px; height:23px; border-radius:1px; background:var(--trace-ink); box-shadow:0 1px 2px rgba(0,0,0,.14); }
+.trace-mark small { font-size:9px; font-weight:normal; }
+.trace-mark:hover span,.trace-mark:focus-visible span { height:28px; width:7px; }
+.trace-mark:focus-visible { outline:1px solid var(--ink2); outline-offset:0; }
+.trace-edge { position:relative; height:54px; margin:0 17px 10px; border:1px solid var(--border-strong); border-radius:1px 3px 3px 1px; background:repeating-linear-gradient(to bottom, var(--surface2) 0 2px, var(--border-strong) 2px 3px, var(--surface) 3px 4px); box-shadow:2px 4px 6px rgba(40,42,33,.12); }
+.trace-edge::before,.trace-edge::after { content:""; position:absolute; left:-3px; right:-3px; height:2px; background:var(--jade); opacity:.65; }
+.trace-edge::before { top:-2px; }.trace-edge::after { bottom:-2px; }
+.trace-cursor { position:absolute; left:var(--trace-x); top:-5px; bottom:-5px; width:1px; background:var(--ink1); z-index:1; }
+.trace-cursor::before { content:""; position:absolute; top:-2px; left:-3px; border-left:3px solid transparent; border-right:3px solid transparent; border-top:5px solid var(--ink1); }
+.trace-scale { display:flex; justify-content:space-between; padding:3px 16px 0; color:var(--ink3); font-size:10px; }
+.trace-footer { border-top:1px solid var(--border-soft); margin-top:15px; padding-top:10px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; color:var(--ink3); font-size:11px; }
+.trace-all { display:inline-flex; gap:4px; align-items:center; padding:8px 0; min-height:36px; border:0; background:transparent; color:var(--ink2); font-size:12px; cursor:pointer; }
+.trace-all svg { width:13px;height:13px; }
+.night-mode .trace-edge { background:repeating-linear-gradient(to bottom,#52634f 0 2px,#62745f 2px 3px,#455647 3px 4px); }
+@media(max-width:600px) { .trace-inner { padding-inline:16px; } .trace-lanes,.trace-edge { margin-inline:15px; } .trace-scale { padding-inline:15px; } }
