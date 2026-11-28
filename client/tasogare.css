@@ -3213,3 +3213,25 @@ button.overview-jump:focus-visible { color: var(--ink1); }
 .night-mode .annot-panel-card-actions .annot-panel-item-bell.rung { color:var(--accent); opacity:1; }
 .annot-panel-card-actions .annot-panel-item-del:hover,
 .annot-panel-card-actions .annot-panel-item-del:focus-visible { color:var(--vermillion); opacity:1; }
+
+/* Time-of-day atmosphere, confined to the shelf hero. Reader theme remains manual. */
+.shelf-hero[data-scene] .shelf-hero-image { transition:filter 1.2s ease; }
+.shelf-hero[data-scene="dawn"] .shelf-hero-image { filter:saturate(.68) brightness(1.14) contrast(.89); }
+.shelf-hero[data-scene="dawn"]::after { background:linear-gradient(90deg,rgba(242,238,229,.95),rgba(243,239,226,.60) 48%,rgba(235,221,190,.08)),linear-gradient(0deg,rgba(242,238,229,.32),transparent 46%); }
+.shelf-hero[data-scene="afternoon"] .shelf-hero-image { filter:saturate(.90) brightness(1.03) contrast(.97); }
+.shelf-hero[data-scene="afternoon"]::after { background:linear-gradient(90deg,rgba(242,238,229,.94),rgba(242,238,229,.49) 48%,rgba(242,238,229,.04)),linear-gradient(0deg,rgba(242,238,229,.18),transparent 44%); }
+.shelf-hero[data-scene="dusk"] .shelf-hero-image { filter:saturate(.85) sepia(.14) brightness(.96) contrast(.96); }
+.shelf-hero[data-scene="dusk"]::after { background:linear-gradient(90deg,rgba(242,238,229,.94),rgba(240,230,209,.55) 48%,rgba(176,130,76,.10)),linear-gradient(0deg,rgba(115,103,79,.14),transparent 45%); }
+.shelf-hero[data-scene="late-night"] .shelf-hero-image { filter:saturate(.60) brightness(.65) hue-rotate(10deg); }
+.shelf-hero[data-scene="late-night"]::after { background:linear-gradient(90deg,rgba(30,44,35,.94),rgba(31,46,39,.78) 48%,rgba(30,44,35,.25)),linear-gradient(0deg,rgba(29,41,33,.32),transparent 38%); }
+.shelf-hero[data-scene="late-night"] .brand-title { color:#e1edcf; text-shadow:none; }
+.shelf-hero[data-scene="late-night"] .brand-title i,.shelf-hero[data-scene="late-night"] .brand-note,.shelf-hero[data-scene="late-night"] .brand-eyebrow { color:#d2dfc2; }
+.shelf-hero[data-scene="late-night"] .brand-rule { background:#b5c6a4; }
+.night-mode .shelf-hero[data-scene]::after { background:linear-gradient(0deg,var(--bg) 0%,rgba(34,47,38,0) 24%),linear-gradient(90deg,rgba(24,32,26,.94),rgba(28,37,30,.77) 48%,rgba(29,38,31,.32)); }
+.night-mode .shelf-hero[data-scene="dawn"] .shelf-hero-image { filter:saturate(.65) brightness(1.02); }
+.night-mode .shelf-hero[data-scene="afternoon"] .shelf-hero-image { filter:saturate(.8) brightness(.94); }
+.night-mode .shelf-hero[data-scene="dusk"] .shelf-hero-image { filter:saturate(.72) sepia(.12) brightness(.85); }
+.night-mode .shelf-hero[data-scene="late-night"] .shelf-hero-image { filter:saturate(.55) brightness(.62) hue-rotate(10deg); }
+.shelf-hero .brand-note { min-height:2.8em; max-width:min(440px,85%); line-height:1.75; }
+@media(max-width:720px) { .shelf-hero .brand-note { max-width:245px; } .shelf-hero[data-scene]:not([data-scene="late-night"])::after { background:linear-gradient(90deg,rgba(242,238,229,.95),rgba(242,238,229,.71) 63%,rgba(242,238,229,.10)); } .night-mode .shelf-hero[data-scene]::after { background:linear-gradient(0deg,var(--bg),transparent 24%),linear-gradient(90deg,rgba(24,32,26,.94),rgba(28,37,30,.79) 62%,rgba(29,38,31,.32)); } }
+@media(prefers-reduced-motion:reduce) { .shelf-hero[data-scene] .shelf-hero-image { transition:none; } }
