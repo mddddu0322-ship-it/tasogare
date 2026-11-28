@@ -3019,3 +3019,20 @@ body[data-view="reading"].reader-chrome-hidden .bookmark-ribbon {
 .night-mode .bottombar-btn.active { color: var(--ink1); }
 .night-mode .bookmark-panel, .night-mode .search-panel, .night-mode .toc-panel, .night-mode .dialog-box { background-color: #292e27; background-image: none; }
 .night-mode .bookmark-panel-kicker, .night-mode .bookmark-panel-empty { color: var(--ink3); }
+
+/* Keep the viewport canvas and reader's reserved bottom space in the active theme.
+   No changes to reader geometry: the immersive toolbar must not move the text. */
+html[data-night="1"] {
+  background-color: #201f1b;
+  color-scheme: dark;
+}
+html[data-night="1"] body[data-view="reading"] {
+  background-color: var(--surface);
+  background-image: linear-gradient(rgba(41,42,36,.91), rgba(41,42,36,.91)), url('assets/paper-fiber.webp');
+  background-size: auto, 512px;
+}
+html[data-night="1"] body[data-view="reading"] #app {
+  display: flow-root;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
