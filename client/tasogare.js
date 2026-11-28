@@ -46,6 +46,7 @@ let state = {
   detailBook: null,
   detailAnnotations: [],
   detailExpandedParas: new Set(),
+  detailAnnotationsOpen: false,
   // context menu
   ctxMenu: null,
   // annotation panel
@@ -327,12 +328,13 @@ async function openDetail(id) {
   state.detailBook = book;
   state.detailAnnotations = annots || [];
   state.detailExpandedParas = new Set();
+  state.detailAnnotationsOpen = false;
   state.view = 'detail';
   state.loading = false; render();
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
-async function openBook(id, bookmarkTarget = null, readerChromeVisible = true, traceTarget = null) {
+async function openBook(id, bookmarkTarget = null, readerChromeVisible = true) {
   saveScroll();
   state.readerChromeVisible = readerChromeVisible;
   state.loading = true; render();
@@ -351,10 +353,6 @@ async function openBook(id, bookmarkTarget = null, readerChromeVisible = true, t
       state.currentPage = targetBookmark.page || position.page;
       scroll = 0;
     }
-    if (traceTarget && Number.isInteger(traceTarget.page) && traceTarget.page >= 1) {
-      state.currentPage = traceTarget.page;
-      scroll = 0;
-    }
     state.currentPage = Math.max(1, Math.min(book.page_count || 1, state.currentPage));
     state.annotations = (await api('/books/' + id + '/annotations')) || [];
     state.vocab = (await api('/books/' + id + '/vocab')) || [];
@@ -366,19 +364,6 @@ async function openBook(id, bookmarkTarget = null, readerChromeVisible = true, t
     restoringScroll = true;
     render();
     restoreScroll(scroll);
-    if (traceTarget?.paragraph != null && !isFid()) {
-      const page = state.currentPage;
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      if (state.view === 'reading' && state.currentBook?.id === id && state.currentPage === page) {
-        const target = document.querySelector(`.paragraph[data-pid="${traceTarget.paragraph}"]`);
-        if (target) {
-          const bar = document.querySelector('.reader-topbar');
-          const offset = state.readerChromeVisible ? (bar?.getBoundingClientRect().bottom || 0) + 14 : 20;
-          window.scrollTo({ top: Math.max(0, window.scrollY + target.getBoundingClientRect().top - offset), behavior: 'instant' });
-          saveScroll();
-        }
-      }
-    }
     if (targetBookmark && !isFid()) {
       const bmEl = document.querySelector(`.paragraph[data-pid="${targetBookmark.paragraph_id}"]`);
       if (bmEl) setTimeout(() => bmEl.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100);
@@ -1544,111 +1529,6 @@ function renderBookCards() {
 
 // ===== BOOK DETAIL =====
 
-function buildReadingTraceGroups(annotations, fidelity, totalPages) {
-  const groups = new Map();
-  for (const a of annotations || []) {
-    const anchor = Number(fidelity ? a.pdf_page : a.paragraph_id);
-    const page = Number(fidelity ? a.pdf_page : a.reading_page);
-    if (!Number.isInteger(anchor) || anchor < 1 || !Number.isInteger(page) || page < 1 || page > totalPages) continue;
-    const role = a.author === '克先生' ? 'kieran' : 'reader';
-    const key = role + ':' + anchor;
-    const g = groups.get(key) || { anchor, page, role, count: 0 };
-    g.count++;
-    groups.set(key, g);
-  }
-  return [...groups.values()].sort((a,b) => a.page - b.page || a.anchor - b.anchor);
-}
-function traceClusters(groups, totalPages) {
-  // Fixed-width bins keep touch targets separate without adding vertical rows.
-  const bins = new Map();
-  const count = 7;
-  for (const g of groups) {
-    const x = totalPages > 1 ? Math.max(0,Math.min(100,100*(g.page-1)/(totalPages-1))) : 50;
-    const slot = Math.min(count-1,Math.floor(x/100*count));
-    if (!bins.has(slot)) bins.set(slot,{slot,items:[],count:0});
-    const bin = bins.get(slot);
-    bin.items.push({...g,x});
-    bin.count += g.count;
-  }
-  return [...bins.values()];
-}
-function pickReadingTrace(role, slot, fidelity) {
-  const book = state.detailBook;
-  if (!book || state.loading || detailTraceBusy) return;
-  const total = book.total_pages || book.page_count || 0;
-  const groups = buildReadingTraceGroups(state.detailAnnotations,fidelity,total).filter(g=>g.role===role);
-  const bin = traceClusters(groups,total).find(b=>b.slot===slot);
-  if (!bin) return;
-  if (bin.items.length===1) {
-    const g=bin.items[0];
-    jumpFromDetailTrace(g.anchor,g.page,fidelity);
-    return;
-  }
-  const existing=document.querySelector('.trace-picker');
-  if (existing) existing.remove();
-  const panel=document.createElement('div');
-  panel.className='trace-picker';
-  const label=role==='reader'?READER_LABEL:KIERAN_LABEL;
-  panel.innerHTML=`<div class="trace-picker-head"><span>${label} · ${bin.count} 条痕迹</span><button type="button" class="trace-picker-close" aria-label="关闭">×</button></div><div class="trace-picker-list">${bin.items.map(g=>`<button type="button" data-anchor="${g.anchor}" data-page="${g.page}"><span>${fidelity?'P.'+g.page:'¶'+g.anchor+' · P.'+g.page}</span><span>${g.count} 条 ${SVG.arrowRight}</span></button>`).join('')}</div>`;
-  panel.querySelector('.trace-picker-close').onclick=()=>panel.remove();
-  panel.querySelectorAll('[data-anchor]').forEach(btn=>btn.onclick=()=>{
-    panel.remove();
-    jumpFromDetailTrace(Number(btn.dataset.anchor),Number(btn.dataset.page),fidelity);
-  });
-  document.querySelector('.trace-inner')?.appendChild(panel);
-}
-function renderReadingTraces(book, currentPage, totalPages) {
-  const fid = book.mode === 'fidelity';
-  const groups = buildReadingTraceGroups(state.detailAnnotations, fid, totalPages);
-  const pagePosition = page => totalPages > 1 ? Math.max(0,Math.min(100,100 * (page - 1) / (totalPages - 1))) : 0;
-  const readerPage = totalPages > 0 ? Math.max(1,Math.min(totalPages,currentPage)) : null;
-  // The assistant has no separate persisted read cursor; the furthest annotated page is a lower bound.
-  const assistantPages = groups.filter(g => g.role === 'kieran').map(g => g.page);
-  const assistantPage = assistantPages.length ? Math.max(...assistantPages) : null;
-  const positionLabel = role => {
-    const page = role === 'reader' ? readerPage : assistantPage;
-    if (page == null) return role === 'reader' ? '暂无进度' : '暂无阅读痕迹';
-    return 'P.' + page + ' · ' + Math.round(page / totalPages * 100) + '%';
-  };
-  const cursor = (role,page) => page == null ? '' : `<div class="trace-cursor trace-cursor-${role}" style="--trace-x:${pagePosition(page)}%"></div>`;
-  const renderRole = role => {
-    const list = groups.filter(g => g.role === role);
-    const bins = traceClusters(list, totalPages);
-    const label = role === 'reader' ? READER_LABEL : KIERAN_LABEL;
-    const legend = `<div class="trace-legend"><span class="trace-dot"></span>${label}<span class="trace-position">${positionLabel(role)}</span><span class="trace-role-count">${list.reduce((n,g)=>n+g.count,0)} 条</span></div>`;
-    const track = `<div class="trace-track">${list.map(g=>`<i class="trace-tick" style="--trace-x:${pagePosition(g.page)}%"></i>`).join('')}${bins.map(bin=>`<button type="button" class="trace-cluster" style="--trace-slot:${bin.slot}" onclick="pickReadingTrace('${role}',${bin.slot},${fid})" aria-label="${label}，${bin.count} 条阅读痕迹，点击定位">${bin.count>1?`<small>${bin.count}</small>`:''}</button>`).join('')}</div>`;
-    return `<div class="trace-role trace-${role}">${role==='reader'?legend+track:track+legend}</div>`;
-  };
-  return `<section class="annot-card trace-card">
-    <div class="annot-card-header"><span class="annot-card-title">共读痕迹</span><span class="annot-card-count">${state.detailAnnotations.length} 条</span></div>
-    <div class="trace-inner">
-      ${renderRole('reader')}
-      <div class="trace-edge" aria-hidden="true">${cursor('reader',readerPage)}${cursor('kieran',assistantPage)}</div>
-      ${renderRole('kieran')}
-      <div class="trace-scale"><span>1</span><span>书页</span><span>${totalPages || '—'}</span></div>
-      <div class="trace-footer"><span>${groups.length ? '轻触色标，翻回留下痕迹的那一页。' : '读过的痕迹，会慢慢留在这里。'}</span><button type="button" class="trace-all" onclick="openDetailAnnotations()">全部批注 ${SVG.arrowRight}</button></div>
-    </div>
-  </section>`;
-}
-let detailTraceBusy = false;
-async function jumpFromDetailTrace(anchor, page, fidelity = false) {
-  if (detailTraceBusy || state.loading || state.view !== 'detail' || !state.detailBook) return;
-  const id = state.detailBook.id;
-  detailTraceBusy = true;
-  try {
-    // Open directly at the selected page, without first writing the previous page as progress.
-    await openBook(id, null, true, { page, paragraph: fidelity ? null : anchor });
-  } catch (e) { alert('无法定位阅读痕迹，请重试'); }
-  finally { detailTraceBusy = false; }
-}
-async function openDetailAnnotations() {
-  if (detailTraceBusy || state.loading || state.view !== 'detail' || !state.detailBook) return;
-  detailTraceBusy = true;
-  try { await openBook(state.detailBook.id); showAnnotations(); }
-  catch(e) { alert('无法打开批注，请重试'); }
-  finally { detailTraceBusy = false; }
-}
-
 function renderDetail() {
   const b = state.detailBook;
   if (!b) return '';
@@ -1656,6 +1536,17 @@ function renderDetail() {
   const currentPage = getPosition(b).page;
   const totalPages = b.total_pages || b.page_count || 0;   // 书列表 API 的字段是 page_count
   const isFidBook = b.mode === 'fidelity';
+  const myPct = totalPages > 0 ? Math.min(100, Math.round(currentPage / totalPages * 100)) : 0;
+  const kieranPages = state.detailAnnotations.filter(a => a.author === '克先生').map(a => Number(isFidBook ? a.pdf_page : a.reading_page)).filter(p => Number.isInteger(p) && p > 0 && p <= totalPages);
+  const kieranPage = kieranPages.length ? Math.max(...kieranPages) : 0;
+  const kieranPct = totalPages > 0 ? Math.round(kieranPage / totalPages * 100) : 0;
+  const grouped = {};
+  for (const a of state.detailAnnotations) {
+    const pid = Number(isFidBook ? a.pdf_page : a.paragraph_id);
+    if (!Number.isInteger(pid) || pid < 1) continue;
+    (grouped[pid] ||= []).push(a);
+  }
+  const sortedGroups = Object.keys(grouped).map(Number).sort((a,b) => a-b);
 
   const metaParts = [];
   if (totalPages > 0) metaParts.push(`${totalPages} 页`);
@@ -1692,7 +1583,53 @@ function renderDetail() {
       ${SVG.arrowRight}
     </button>
 
-    ${renderReadingTraces(b, currentPage, totalPages)}
+    <div class="progress-card">
+      <div class="progress-header">
+        <span class="progress-title">共读进度</span>
+        ${totalPages > 0 ? `<span class="progress-pages">${totalPages} PAGES</span>` : ''}
+      </div>
+      <div class="progress-row">
+        <div class="progress-row-header">
+          <span class="progress-label">${READER_LABEL}</span>
+          <span class="progress-pct jade">p.${currentPage} · ${myPct}%</span>
+        </div>
+        <div class="bar-gauge"><div class="bar-gauge-fill jade" style="width:${myPct}%"></div></div>
+      </div>
+      ${kieranPage ? `
+      <div class="progress-row" style="margin-top:12px">
+        <div class="progress-row-header">
+          <span class="progress-label">${KIERAN_LABEL}</span>
+          <span class="progress-pct amber">p.${kieranPage} · ${kieranPct}%</span>
+        </div>
+        <div class="bar-gauge"><div class="bar-gauge-fill amber" style="width:${kieranPct}%"></div></div>
+      </div>` : ''}
+    </div>
+
+    <div class="annot-card">
+      <button type="button" class="annot-card-header detail-annot-toggle" aria-expanded="${state.detailAnnotationsOpen}" aria-controls="detailAnnotationList" onclick="toggleDetailAnnotations(this)">
+        <span class="annot-card-title">页边批注</span>
+        <span class="detail-annot-meta"><span class="annot-card-count">${state.detailAnnotations.length} 条</span><span class="detail-annot-chevron">${SVG.chevronDown}</span></span>
+      </button>
+      <div id="detailAnnotationList" ${state.detailAnnotationsOpen ? '' : 'hidden'}>
+      ${sortedGroups.length === 0 ? `
+        <div style="padding:0 22px 16px;color:var(--ink3);font-size:12px">还没有批注</div>
+      ` : sortedGroups.map(pid => {
+        const items = grouped[pid];
+        const isOpen = state.detailExpandedParas.has(pid);
+        return `
+        <div class="annot-group">
+          <button type="button" class="annot-group-toggle" aria-expanded="${isOpen}" onclick="toggleDetailPara(${pid})">
+            <span class="annot-group-pid">${isFidBook ? 'p.' + pid : '¶' + pid}</span>
+            <span class="annot-group-right">
+              <span class="annot-group-n">${items.length}</span>
+              <span class="annot-group-chevron ${isOpen ? 'open' : ''}">${SVG.chevronDown}</span>
+            </span>
+          </button>
+          ${isOpen ? `<div class="annot-group-body">${renderDetailGrouped(items)}</div>` : ''}
+        </div>`;
+      }).join('')}
+      </div>
+    </div>
 
     <button class="delete-book-btn" onclick="showConfirmDialog('确定将这本书及其阅读记录移出书架？', ()=>deleteBook('${b.id}'))">移出书架</button>
   </div>`;
@@ -1804,6 +1741,12 @@ function renderDetailAnnot(a, isLinked, parentHlText) {
   </div>`;
 }
 
+function toggleDetailAnnotations(button) {
+  state.detailAnnotationsOpen = !state.detailAnnotationsOpen;
+  button.setAttribute('aria-expanded', String(state.detailAnnotationsOpen));
+  const list = document.getElementById('detailAnnotationList');
+  if (list) list.hidden = !state.detailAnnotationsOpen;
+}
 function toggleDetailPara(pid) {
   if (state.detailExpandedParas.has(pid)) state.detailExpandedParas.delete(pid);
   else state.detailExpandedParas.add(pid);
