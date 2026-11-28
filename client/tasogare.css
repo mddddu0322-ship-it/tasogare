@@ -3220,3 +3220,22 @@ button.overview-jump:focus-visible { color: var(--ink1); }
 .trace-cursor-kieran::before { top: auto; bottom: -2px; border-top: 0; border-bottom: 5px solid currentColor; }
 .night-mode .trace-cursor-reader { color: #c3d9b3; }
 .night-mode .trace-cursor-kieran { color: #e4bd76; }
+
+/* Compact fore-edge: two fixed-height tracks; dense notes open a local chooser. */
+.trace-inner { position:relative; }
+.trace-role .trace-legend { min-height:24px; }
+.trace-track { height:34px; position:relative; margin:0 17px; }
+.trace-tick { position:absolute; left:var(--trace-x); width:3px; height:16px; bottom:0; transform:translateX(-50%); background:var(--trace-ink); border-radius:1px; pointer-events:none; }
+.trace-kieran .trace-tick { top:0; bottom:auto; }
+.trace-cluster { position:absolute; left:calc(var(--trace-slot) * 100% / 7); width:calc(100% / 7); height:100%; padding:0; border:0; background:transparent; color:var(--trace-ink); cursor:pointer; display:flex; align-items:flex-start; justify-content:center; }
+.trace-kieran .trace-cluster { align-items:flex-end; }
+.trace-cluster small { font-size:10px; line-height:14px; background:var(--surface); border:1px solid var(--border-soft); border-radius:8px; padding:0 4px; }
+.trace-edge { margin-bottom:0; height:48px; }
+.trace-scale { margin-top:5px; }
+.trace-picker { margin-top:12px; padding:10px 12px; border:1px solid var(--border); background:var(--surface); border-radius:4px; }
+.trace-picker-head { display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--ink1); }
+.trace-picker-close { background:none; border:0; color:var(--ink2); padding:6px 10px; cursor:pointer; font-size:19px; }
+.trace-picker-list { max-height:190px; overflow:auto; }
+.trace-picker-list button { display:flex; justify-content:space-between; align-items:center; width:100%; border:0; border-top:1px solid var(--border-soft); background:none; color:var(--ink2); padding:10px 0; font-size:12px; cursor:pointer; }
+.trace-picker-list button svg { width:12px; height:12px; vertical-align:middle; }
+@media(max-width:600px) { .trace-track { margin-inline:15px; } }
