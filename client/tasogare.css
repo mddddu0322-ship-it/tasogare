@@ -3210,3 +3210,13 @@ button.overview-jump:focus-visible { color: var(--ink1); }
 .trace-all svg { width:13px;height:13px; }
 .night-mode .trace-edge { background:repeating-linear-gradient(to bottom,#52634f 0 2px,#62745f 2px 3px,#455647 3px 4px); }
 @media(max-width:600px) { .trace-inner { padding-inline:16px; } .trace-lanes,.trace-edge { margin-inline:15px; } .trace-scale { padding-inline:15px; } }
+
+/* Unified reading traces: separate colored cursors on the same fore-edge. */
+.trace-position { color: var(--ink2); font-size: 11px; margin-left: 4px; }
+.trace-cursor { width: 2px; background: currentColor; }
+.trace-cursor-reader { color: var(--jade); top: -5px; bottom: 50%; }
+.trace-cursor-kieran { color: var(--accent); top: 50%; bottom: -5px; }
+.trace-cursor::before { border-top-color: currentColor; }
+.trace-cursor-kieran::before { top: auto; bottom: -2px; border-top: 0; border-bottom: 5px solid currentColor; }
+.night-mode .trace-cursor-reader { color: #c3d9b3; }
+.night-mode .trace-cursor-kieran { color: #e4bd76; }
