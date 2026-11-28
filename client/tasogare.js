@@ -222,7 +222,7 @@ async function savePageProgress(scroll = 0) {
   const page = state.currentPage;
   const key = positionKey(book.id);
   const previous = readStored(key);
-  const pending = book.progress?.page !== page || (previous?.page === page && previous.pending);
+  const pending = !book.first_read_date || book.progress?.page !== page || (previous?.page === page && previous.pending);
   const saved = { page, scroll, updatedAt: pending ? Date.now() : (Date.parse(book.progress?.updated_at) || Date.now()), pending: !!pending };
   writeStored(key, saved);
   if (!pending) return;
@@ -233,6 +233,7 @@ async function savePageProgress(scroll = 0) {
       body: JSON.stringify({ page }),
     });
     book.progress = progress;
+    if (!book.first_read_date && progress.updated_at) book.first_read_date = new Date(progress.updated_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
     const current = readStored(key);
     if (current?.page === page && current.updatedAt === saved.updatedAt) {
       writeStored(key, { ...current, pending: false, updatedAt: Date.parse(progress.updated_at) || saved.updatedAt });
@@ -1529,6 +1530,11 @@ function renderBookCards() {
 
 // ===== BOOK DETAIL =====
 
+function formatReadingDuration(seconds) {
+  const mins = Math.max(0, Math.floor((Number(seconds) || 0) / 60));
+  const hours = Math.floor(mins / 60);
+  return hours ? hours + ' 小时 ' + (mins % 60) + ' 分钟' : mins + ' 分钟';
+}
 function renderDetail() {
   const b = state.detailBook;
   if (!b) return '';
@@ -1603,6 +1609,10 @@ function renderDetail() {
         </div>
         <div class="bar-gauge"><div class="bar-gauge-fill amber" style="width:${kieranPct}%"></div></div>
       </div>` : ''}
+      <div class="detail-reading-meta">
+        <div><span>首次阅读</span><strong>${b.first_read_date ? esc(b.first_read_date.replaceAll('-', '.')) : '尚未阅读'}</strong></div>
+        <div><span>阅读时长</span><strong>${formatReadingDuration(b.reading_total_seconds)}</strong></div>
+      </div>
     </div>
 
     <div class="annot-card">
