@@ -1349,7 +1349,7 @@ mark.hl-both:hover {
   transition: background 0.35s var(--ease);
 }
 .night-mode .reader-bottombar {
-  background: rgba(38,34,32,0.85);
+  background: rgba(41,55,45,.96);
 }
 
 .reader-bottombar-page {
@@ -1866,7 +1866,7 @@ mark.hl-both:hover {
   inset: 0;
   z-index: 0;
 }
-.night-mode .pdf-page-wrap { background: #1a1712; }
+.night-mode .pdf-page-wrap { background: var(--bg-deep); }
 .night-mode .pdf-page-wrap canvas {
   filter: invert(0.88) hue-rotate(180deg) contrast(0.92);
 }
@@ -2095,11 +2095,11 @@ mark.hl-both:hover {
 }
 
 .night-mode {
-  --bg: #201f1b;
-  --bg-deep: #171813;
-  --surface: #292a24;
-  --surface2: #34362e;
-  --surface3: #46483e;
+  --bg: #222f26;
+  --bg-deep: #1b271f;
+  --surface: #29372d;
+  --surface2: #334438;
+  --surface3: #405346;
   --ink1: #e1edcf;
   --ink2: #d2dfc2;
   --ink3: #b5c6a4;
@@ -2132,7 +2132,7 @@ body {
   font-family: var(--font-reading);
 }
 .night-mode {
-  background-image: linear-gradient(rgba(32, 31, 27, .90), rgba(32, 31, 27, .90)), url('assets/paper-fiber.webp');
+  background-image: linear-gradient(rgba(34,47,38,.95), rgba(34,47,38,.95)), url('assets/paper-fiber.webp');
 }
 button, input { color: inherit; }
 button { -webkit-tap-highlight-color: transparent; }
@@ -2443,7 +2443,7 @@ body[data-view="detail"] .folio { max-width: 820px; padding-bottom: 120px; }
   box-shadow: 0 7px 24px rgba(57, 52, 43, .06);
 }
 .night-mode .progress-card, .night-mode .annot-card {
-  background-image: linear-gradient(rgba(41,42,36,.91), rgba(41,42,36,.91)), url('assets/paper-fiber.webp');
+  background-image: linear-gradient(rgba(41,55,45,.95), rgba(41,55,45,.95)), url('assets/paper-fiber.webp');
 }
 .progress-card { padding: 21px 22px; }
 .progress-title, .annot-card-title { font-family: var(--font-reading); font-size: 18px; }
@@ -2484,7 +2484,7 @@ body[data-view="reading"] { background-color: var(--bg-deep); }
   box-shadow: var(--shadow-paper);
 }
 .night-mode .reader-folio {
-  background-image: linear-gradient(rgba(41,42,36,.91), rgba(41,42,36,.91)), url('assets/paper-fiber.webp');
+  background-image: linear-gradient(rgba(41,55,45,.95), rgba(41,55,45,.95)), url('assets/paper-fiber.webp');
 }
 .paragraph {
   position: relative;
@@ -2528,7 +2528,7 @@ mark.hl-both { background: linear-gradient(180deg, var(--hl-yinyin) 0 52%, var(-
   transform: translateX(-50%);
 }
 .night-mode .reader-bottombar {
-  background-image: linear-gradient(rgba(41,42,36,.92), rgba(41,42,36,.92)), url('assets/paper-fiber.webp');
+  background-image: linear-gradient(rgba(41,55,45,.95), rgba(41,55,45,.95)), url('assets/paper-fiber.webp');
 }
 .reader-bottombar-page { gap: 9px; }
 .page-slider-label { min-width: 62px; font-size: 7px; letter-spacing: .08em; }
@@ -2569,7 +2569,7 @@ mark.hl-both { background: linear-gradient(180deg, var(--hl-yinyin) 0 52%, var(-
   transform: translate(-50%, 105%);
 }
 .night-mode .annot-panel {
-  background-image: linear-gradient(rgba(41,42,36,.92), rgba(41,42,36,.92)), url('assets/paper-fiber.webp');
+  background-image: linear-gradient(rgba(41,55,45,.95), rgba(41,55,45,.95)), url('assets/paper-fiber.webp');
 }
 .annot-panel.open { transform: translate(-50%, 0); }
 .annot-panel-backdrop { background: rgba(48,51,45,.24); }
@@ -2634,7 +2634,7 @@ body[data-view="vocab"] .folio { max-width: 760px; padding-top: 34px; padding-bo
   background-image: linear-gradient(rgba(248,244,234,.89), rgba(248,244,234,.89)), url('assets/paper-fiber.webp');
   background-size: auto, 420px;
 }
-.night-mode .search-panel { background-image: linear-gradient(rgba(41,42,36,.93), rgba(41,42,36,.93)), url('assets/paper-fiber.webp'); }
+.night-mode .search-panel { background-image: linear-gradient(rgba(41,55,45,.95), rgba(41,55,45,.95)), url('assets/paper-fiber.webp'); }
 .search-panel-input { border-radius: 2px; border-color: var(--border-strong); background: transparent; font-family: var(--font-reading); }
 .search-panel-close { font-family: var(--font-ui); color: var(--jade); }
 .search-result-item { border-bottom: 1px solid var(--border-soft); }
@@ -2650,7 +2650,7 @@ body[data-view="vocab"] .folio { max-width: 760px; padding-top: 34px; padding-bo
   background-size: auto, 360px;
   box-shadow: var(--shadow-float);
 }
-.night-mode .dialog-box { background-image: linear-gradient(rgba(41,42,36,.93), rgba(41,42,36,.93)), url('assets/paper-fiber.webp'); }
+.night-mode .dialog-box { background-image: linear-gradient(rgba(41,55,45,.95), rgba(41,55,45,.95)), url('assets/paper-fiber.webp'); }
 .dialog-text { font-family: var(--font-reading); font-size: 17px; }
 .dialog-input { border-radius: 2px; background: transparent; font-family: var(--font-reading); }
 .dialog-btn { border-radius: 2px; font-family: var(--font-ui); }
@@ -2661,7 +2661,7 @@ body[data-view="vocab"] .folio { max-width: 760px; padding-top: 34px; padding-bo
 .sel-toolbar { border: 1px solid var(--border); border-radius: 3px; background: var(--surface); box-shadow: var(--shadow-float); }
 .fontsize-panel { border: 1px solid var(--border); border-radius: 3px; background: var(--surface); box-shadow: var(--shadow-float); }
 .toc-panel { border-right: 1px solid var(--border); background-color: var(--surface); background-image: linear-gradient(rgba(248,244,234,.91), rgba(248,244,234,.91)), url('assets/paper-fiber.webp'); }
-.night-mode .toc-panel { background-image: linear-gradient(rgba(41,42,36,.94), rgba(41,42,36,.94)), url('assets/paper-fiber.webp'); }
+.night-mode .toc-panel { background-image: linear-gradient(rgba(41,55,45,.95), rgba(41,55,45,.95)), url('assets/paper-fiber.webp'); }
 .ctx-menu { border-radius: 2px; background: var(--surface); box-shadow: var(--shadow-float); }
 
 .empty-state { min-height: 220px; padding: 45px 20px; }
@@ -2768,7 +2768,7 @@ body, button, input, textarea, select { font-family: var(--font-song); }
 
 /* Keep pale green branding readable over the dusk landscape in night mode. */
 .night-mode .shelf-hero::after {
-  background: linear-gradient(90deg, rgba(24,32,26,.94) 0%, rgba(28,37,30,.83) 45%, rgba(29,38,31,.52) 100%), linear-gradient(0deg, rgba(32,31,27,.35), transparent 48%);
+  background: linear-gradient(90deg, rgba(24,32,26,.94) 0%, rgba(28,37,30,.83) 45%, rgba(29,38,31,.52) 100%), linear-gradient(0deg, rgba(34,47,38,.35), transparent 48%);
 }
 .night-mode .shelf-hero-image { filter: saturate(.65) brightness(.85); }
 .night-mode .shelf-hero .brand-title { color: #e1edcf; text-shadow: none; }
@@ -2923,7 +2923,7 @@ body[data-view="reading"].reader-chrome-hidden .bookmark-ribbon {
   transition: opacity 180ms var(--ease), transform 200ms var(--ease);
 }
 .bookmark-panel.open { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
-.night-mode .bookmark-panel { background-image: linear-gradient(rgba(41,42,36,.94), rgba(41,42,36,.94)), url('assets/paper-fiber.webp'); }
+.night-mode .bookmark-panel { background-image: linear-gradient(rgba(41,55,45,.95), rgba(41,55,45,.95)), url('assets/paper-fiber.webp'); }
 .bookmark-panel-handle { width: 32px; height: 4px; margin: 10px auto 0; border-radius: 2px; background: var(--surface3); }
 .bookmark-panel-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 22px 14px; border-bottom: 1px solid var(--border-soft); }
 .bookmark-panel-kicker { font: 8px/1.2 var(--font-ui); letter-spacing: .15em; color: var(--ink4); }
@@ -2965,13 +2965,13 @@ body[data-view="reading"].reader-chrome-hidden .bookmark-ribbon {
 .annot-panel-item-bell, .annot-panel-item-del { min-width: 34px; min-height: 40px; }
 .annot-panel-item-bell svg { width: 16px; height: 16px; margin: auto; }
 .night-mode .annot-panel {
-  background-color: #292e27;
+  background-color: var(--surface);
   background-image: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 .night-mode .annot-panel-item {
-  background: #343b30;
+  background: var(--surface2);
   color: var(--ink1);
   box-shadow: none;
   border-color: rgba(181,198,164,.22);
@@ -3002,37 +3002,50 @@ body[data-view="reading"].reader-chrome-hidden .bookmark-ribbon {
 .night-mode .annot-row-author.kieran,
 .night-mode .margin-note-author { color: var(--ink2); }
 .night-mode .overview-annot-author { color: var(--ink2) !important; }
-.night-mode .annot-panel-input { background: #20251f; color: var(--ink1); border-color: #687760; }
+.night-mode .annot-panel-input { background: #1b271f; color: var(--ink1); border-color: #687760; }
 .night-mode input::placeholder, .night-mode textarea::placeholder { color: var(--ink3); opacity: 1; }
 .night-mode .annot-panel-send,
-.night-mode .filter-chip.active { background: #b5c6a4; color: #20251f; border-color: #b5c6a4; }
-.night-mode .annot-panel-send:hover { background: #d2dfc2; color: #20251f; }
+.night-mode .filter-chip.active { background: #b5c6a4; color: #1b271f; border-color: #b5c6a4; }
+.night-mode .annot-panel-send:hover { background: #d2dfc2; color: #1b271f; }
 .night-mode .para-id { opacity: .95; font-size: 8px; }
 .night-mode .para-id.notes-reader { color: #d2dfc2; }
 .night-mode .para-id.notes-kieran { color: #e1edcf; }
 .night-mode .para-id.notes-both { color: #e1edcf; }
-.night-mode .margin-note { background: #343b30; color: var(--ink1); }
+.night-mode .margin-note { background: var(--surface2); color: var(--ink1); }
 .night-mode .margin-note.jade .margin-note-author,
 .night-mode .margin-note.kieran .margin-note-author { color: var(--ink2); }
 .night-mode .progress-pct.amber, .night-mode .progress-pct.jade { color: var(--ink2); }
 .night-mode .bottombar-btn, .night-mode .nav-btn, .night-mode .nav-back { color: var(--ink2); }
 .night-mode .bottombar-btn.active { color: var(--ink1); }
-.night-mode .bookmark-panel, .night-mode .search-panel, .night-mode .toc-panel, .night-mode .dialog-box { background-color: #292e27; background-image: none; }
+.night-mode .bookmark-panel, .night-mode .search-panel, .night-mode .toc-panel, .night-mode .dialog-box { background-color: var(--surface); background-image: none; }
 .night-mode .bookmark-panel-kicker, .night-mode .bookmark-panel-empty { color: var(--ink3); }
 
 /* Keep the viewport canvas and reader's reserved bottom space in the active theme.
    No changes to reader geometry: the immersive toolbar must not move the text. */
 html[data-night="1"] {
-  background-color: #201f1b;
+  background-color: #222f26;
   color-scheme: dark;
 }
 html[data-night="1"] body[data-view="reading"] {
   background-color: var(--surface);
-  background-image: linear-gradient(rgba(41,42,36,.91), rgba(41,42,36,.91)), url('assets/paper-fiber.webp');
+  background-image: linear-gradient(rgba(41,55,45,.95), rgba(41,55,45,.95)), url('assets/paper-fiber.webp');
   background-size: auto, 512px;
 }
 html[data-night="1"] body[data-view="reading"] #app {
   display: flow-root;
   min-height: 100vh;
   min-height: 100dvh;
+}
+
+/* Continuous ink-green night surfaces across the entire library. */
+.night-mode .overview-annot,
+.night-mode .upload-zone { background: var(--surface2); }
+.night-mode .pdf-stage { background: var(--bg-deep); }
+.night-mode .annot-panel-backdrop,
+.night-mode .bookmark-panel-backdrop,
+.night-mode .dialog-overlay { background: rgba(16,27,20,.55); }
+.night-mode .book-card-bar { background: var(--surface3); }
+.night-mode .shelf-hero::after {
+  background: linear-gradient(0deg, var(--bg) 0%, rgba(34,47,38,0) 23%),
+    linear-gradient(90deg, rgba(24,32,26,.94) 0%, rgba(28,37,30,.83) 45%, rgba(29,38,31,.52) 100%);
 }
