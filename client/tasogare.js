@@ -14,6 +14,9 @@ const SVG = {
   bookmarkFill: '<svg viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="0.5"><path d="M4 2h8v12l-4-3-4 3z"/></svg>',
   bell: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1"><path d="M8 2.2a3.8 3.8 0 0 0-3.8 3.8v2.7L3 10.9h10l-1.2-2.2V6A3.8 3.8 0 0 0 8 2.2z"/><path d="M6.7 13.1a1.4 1.4 0 0 0 2.6 0"/></svg>',
   x: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  trash: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M3 4.5h10M6 2.5h4M4.5 4.5l.6 9h5.8l.6-9M6.7 7v4M9.3 7v4"/></svg>',
+  sun: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><circle cx="8" cy="8" r="2.7"/><path d="M8 1.5v1.3M8 13.2v1.3M1.5 8h1.3M13.2 8h1.3M3.4 3.4l.9.9M11.7 11.7l.9.9M12.6 3.4l-.9.9M4.3 11.7l-.9.9"/></svg>',
+  moon: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M12.7 10.5A5.6 5.6 0 0 1 5.5 3.3a5.6 5.6 0 1 0 7.2 7.2z"/></svg>',
   annotations: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="3" y="2" width="14" height="16" rx="1.5"/><path d="M6 6h8M6 9h8M6 12h5"/></svg>',
   vocabList: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="3" y="2" width="14" height="16" rx="1.5"/><path d="M6 6h3M6 9h5M6 12h4"/><circle cx="13" cy="13" r="3"/><path d="M13 11.5v3M11.5 13h3"/></svg>',
   fontsize: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M4 15L8 5h1l4 10"/><path d="M5.5 12h6"/><path d="M14 15l2-5h.5l2 5"/><path d="M14.8 13h3.5"/></svg>',
@@ -778,11 +781,11 @@ function renderNoteWithReplies(note, allNotes, hlText, depth) {
   const dateStr = note.created_at ? note.created_at.substring(0, 10) : '';
   const canDelete = !isKieran;
   const delBtn = canDelete
-    ? '<button class="annot-panel-item-del" data-id="' + esc(note.id) + '" data-type="note" title="删除" style="position:static;margin-left:auto;flex-shrink:0">&times;</button>'
+    ? '<button class="annot-panel-item-del" data-id="' + esc(note.id) + '" data-type="note" title="删除" aria-label="删除批注" style="position:static;margin-left:auto;flex-shrink:0">' + SVG.trash + '</button>'
     : '';
   const replyBtn = '<button class="annot-panel-item-action" onclick="beginPanelReply(\'' + esc(note.id) + '\')" title="回复" aria-label="回复">' + SVG.reply + '</button>';
   const editBtn = canDelete
-    ? '<button class="annot-panel-item-action" onclick="beginPanelEdit(\'' + esc(note.id) + '\')" title="编辑">编辑</button>'
+    ? '<button class="annot-panel-item-action" onclick="beginPanelEdit(\'' + esc(note.id) + '\')" title="编辑" aria-label="编辑批注">' + SVG.pencil + '</button>'
     : '';
   const displayText = hlText ? cleanNoteText(note.text || '', hlText) : (note.text || '');
   const replyIcon = depth > 0 ? '<span class="reply-mark" aria-hidden="true">' + SVG.reply + '</span>' : '';
@@ -845,7 +848,7 @@ function renderAnnotPanel() {
     const dateStr = hl.created_at ? hl.created_at.substring(0, 10) : '';
     const canDelete = !isKieran;
     const delBtn = canDelete
-      ? '<button class="annot-panel-item-del" data-id="' + esc(hl.id) + '" data-type="highlight" title="删除划线及关联批注">×</button>'
+      ? '<button class="annot-panel-item-del" data-id="' + esc(hl.id) + '" data-type="highlight" title="删除划线及关联批注" aria-label="删除划线及关联批注">' + SVG.trash + '</button>'
       : '';
 
     const childNotes = linkedNotes[hl.id] || [];
@@ -1373,10 +1376,10 @@ function render() {
   applyReaderChromeState();
   if (state.nightMode) {
     document.body.classList.add('night-mode');
-    document.querySelector('.night-toggle').textContent = '☾';
+    document.querySelector('.night-toggle').innerHTML = SVG.moon;
   } else {
     document.body.classList.remove('night-mode');
-    document.querySelector('.night-toggle').textContent = '☼';
+    document.querySelector('.night-toggle').innerHTML = SVG.sun;
   }
 
   const wb = document.querySelector('.folio');
@@ -1901,7 +1904,7 @@ function renderBookmarkPanel() {
           <span class="bookmark-item-text">${esc(bookmark.snippet || '附近正文不可用')}</span>
         </span>
       </button>
-      <button class="bookmark-item-delete" onclick="event.stopPropagation();deleteBookmark('${esc(bookmark.id)}')" title="删除书签" aria-label="删除书签">×</button>
+      <button class="bookmark-item-delete" onclick="event.stopPropagation();deleteBookmark('${esc(bookmark.id)}')" title="删除书签" aria-label="删除书签">${SVG.trash}</button>
     </div>`;
   }).join('') : '<div class="bookmark-panel-empty">还没有夹入书签</div>';
   container.innerHTML = `<div class="bookmark-panel-header">
@@ -2517,7 +2520,9 @@ async function init() {
   syncViewportTheme();
   if (state.nightMode) {
     document.body.classList.add('night-mode');
-    document.querySelector('.night-toggle').textContent = '☾';
+    document.querySelector('.night-toggle').innerHTML = SVG.moon;
+  } else {
+    document.querySelector('.night-toggle').innerHTML = SVG.sun;
   }
   // Load saved font size on init
   const savedFs = localStorage.getItem('tasogare-fontsize');
