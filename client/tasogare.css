@@ -3191,3 +3191,9 @@ button.overview-jump:focus-visible { color: var(--ink1); }
 .detail-annot-chevron svg { width:16px; height:16px; }
 .detail-annot-toggle[aria-expanded="true"] .detail-annot-chevron { transform:rotate(180deg); }
 #detailAnnotationList[hidden] { display:none; }
+
+/* Reading dates and cumulative time share the existing co-reading card. */
+.detail-reading-meta { display:grid; grid-template-columns:1fr 1fr; gap:12px; border-top:1px solid var(--border-soft); padding-top:14px; margin-top:20px; }
+.detail-reading-meta > div { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.detail-reading-meta span { font-size:11px; color:var(--ink3); }
+.detail-reading-meta strong { font-size:15px; font-weight:400; color:var(--ink1); font-variant-numeric:tabular-nums; }
