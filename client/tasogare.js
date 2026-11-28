@@ -2191,11 +2191,49 @@ function renderAnnotationsOverview() {
           inner += '<div class="overview-annot-text">' + esc(n.text || '') + '</div></div>';
         }
         const label = fid ? `p.${pid}` : `¶${pid}`;
-        const jump = fid ? ` onclick="jumpToFidPage(${pid})" style="cursor:pointer"` : '';
-        return `<div class="overview-item"><div class="overview-para"${jump}>${label}</div>${inner}</div>`;
+        const jumpLabel = fid ? '跳转至第' + pid + '页' : '跳转至第' + pid + '段';
+        return `<div class="overview-item"><button type="button" class="overview-para overview-jump" onclick="jumpFromOverview(${pid}, ${fid})" title="${jumpLabel}" aria-label="${jumpLabel}">${label}</button>${inner}</div>`;
       }).join('')
     }
   </div>`;
+}
+
+// Jump from annotation overview to the exact text anchor, without opening the note panel.
+let overviewJumpBusy = false;
+async function jumpFromOverview(anchor, fidelity = false) {
+  if (overviewJumpBusy || state.loading || state.view !== 'annotations' || !state.currentBook ||
+      !Number.isInteger(anchor) || anchor < 1) return;
+  overviewJumpBusy = true;
+  const bookId = state.currentBook.id;
+  try {
+    const page = fidelity ? anchor : Number((await api('/books/' + bookId + '/page-for/' + anchor))?.page);
+    if (state.view !== 'annotations' || state.currentBook?.id !== bookId) return;
+    if (!Number.isInteger(page) || page < 1 || page > state.totalPages) throw Error('Invalid anchor');
+    // Do not save the overview's scroll offset as a reading position.
+    restoringScroll = true;
+    state.view = 'reading';
+    if (page !== state.currentPage) {
+      await goPage(page);
+      if (state.currentPage !== page) return;
+    } else {
+      render();
+      restoreScroll(0);
+    }
+    if (!fidelity) {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (state.view !== 'reading' || state.currentBook?.id !== bookId || state.currentPage !== page) return;
+      const target = document.querySelector(`.paragraph[data-pid="${anchor}"]`);
+      if (!target) throw Error('Missing paragraph');
+      const topbar = document.querySelector('.reader-topbar');
+      const offset = state.readerChromeVisible ? (topbar?.getBoundingClientRect().bottom || 0) + 14 : 20;
+      window.scrollTo({ top: Math.max(0, window.scrollY + target.getBoundingClientRect().top - offset), behavior: 'instant' });
+      saveScroll();
+    }
+  } catch (e) {
+    alert('无法定位该段落，请重试');
+  } finally {
+    overviewJumpBusy = false;
+  }
 }
 
 // overview / vocab / search 里点 p.N 回到阅读视图并跳页（fidelity）
