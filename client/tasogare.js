@@ -1364,7 +1364,7 @@ function initReaderChromeToggle() {
 function syncViewportTheme() {
   document.documentElement.dataset.night = state.nightMode ? '1' : '0';
   const theme = document.querySelector('meta[name="theme-color"]');
-  if (theme) theme.content = state.nightMode ? '#201f1b' : '#f2eee5';
+  if (theme) theme.content = state.nightMode ? '#222f26' : '#f2eee5';
 }
 function render() {
   syncViewportTheme();
