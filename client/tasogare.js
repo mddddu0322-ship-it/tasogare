@@ -797,9 +797,8 @@ function closeAnnotPanel() {
 }
 
 // 摇铃：她想聊这条 → tasogare 推 bell 事件 → 克先生的心跳信封+快拍，他会主动来 chat
-function bellBtnHtml(annotId, styleStr) {
-  return '<button class="annot-panel-item-bell" data-id="' + esc(annotId) + '" title="邀请哥哥共读"' +
-    (styleStr ? ' style="' + styleStr + '"' : '') + '>' + SVG.bell + '</button>';
+function bellBtnHtml(annotId) {
+  return '<button type="button" class="annot-panel-item-bell" data-id="' + esc(annotId) + '" title="邀请哥哥共读" aria-label="邀请哥哥共读">' + SVG.bell + '</button>';
 }
 
 async function ringBell(annotId, btn) {
@@ -825,7 +824,7 @@ function renderNoteWithReplies(note, allNotes, hlText, depth) {
   const dateStr = note.created_at ? note.created_at.substring(0, 10) : '';
   const canDelete = !isKieran;
   const delBtn = canDelete
-    ? '<button class="annot-panel-item-del" data-id="' + esc(note.id) + '" data-type="note" title="删除" aria-label="删除批注" style="position:static;margin-left:auto;flex-shrink:0">' + SVG.trash + '</button>'
+    ? '<button class="annot-panel-item-del" data-id="' + esc(note.id) + '" data-type="note" title="删除" aria-label="删除批注">' + SVG.trash + '</button>'
     : '';
   const replyBtn = '<button class="annot-panel-item-action" onclick="beginPanelReply(\'' + esc(note.id) + '\')" title="回复" aria-label="回复">' + SVG.reply + '</button>';
   const editBtn = canDelete
@@ -837,16 +836,13 @@ function renderNoteWithReplies(note, allNotes, hlText, depth) {
   const replies = allNotes.filter(r => r.reply_to === note.id);
 
   let html = `
-    <div style="display:flex;align-items:flex-start;gap:6px;padding:6px 0;border-top:0.5px solid var(--border-soft);${indent}">
-      <div style="flex:1;min-width:0">
+    <div style="padding:6px 0;border-top:0.5px solid var(--border-soft);${indent}">
+      <div class="annot-panel-card-heading">
         <div class="annot-panel-item-author ${color}">${replyIcon}${author}</div>
-        <div class="annot-panel-item-text">${esc(displayText)}</div>
-        ${dateStr ? '<div class="annot-panel-item-date">' + dateStr + '</div>' : ''}
+        <div class="annot-panel-card-actions">${replyBtn}${editBtn}${bellBtnHtml(note.id)}${delBtn}</div>
       </div>
-      ${bellBtnHtml(note.id, 'position:static;flex-shrink:0;margin-top:2px')}
-      ${replyBtn}
-      ${editBtn}
-      ${delBtn}
+      <div class="annot-panel-item-text">${esc(displayText)}</div>
+      ${dateStr ? '<div class="annot-panel-item-date">' + dateStr + '</div>' : ''}
     </div>`;
 
   for (const reply of replies) {
@@ -907,14 +903,13 @@ function renderAnnotPanel() {
     <div class="annot-panel-item hl-${colorClass}" style="display:flex;align-items:stretch;gap:0;position:relative">
       <div class="annot-panel-bar ${colorClass}" style="flex-shrink:0;width:3px;border-radius:2px;margin-right:10px"></div>
       <div style="flex:1;min-width:0">
-        <div style="display:flex;align-items:flex-start;gap:8px;padding:8px 0;">
-          <div style="flex:1;min-width:0">
+        <div style="padding:6px 0 8px">
+          <div class="annot-panel-card-heading">
             <div class="annot-panel-item-author ${colorClass}">${authorName}</div>
-            <div class="annot-panel-item-hl">${esc(hl.text)}</div>
-            ${dateStr ? '<div class="annot-panel-item-date">' + dateStr + '</div>' : ''}
+            <div class="annot-panel-card-actions">${bellBtnHtml(hl.id)}${!childNotes.length ? delBtn : ''}</div>
           </div>
-          ${bellBtnHtml(hl.id, 'position:static;flex-shrink:0;margin-top:2px')}
-          ${!childNotes.length ? delBtn : ''}
+          <div class="annot-panel-item-hl">${esc(hl.text)}</div>
+          ${dateStr ? '<div class="annot-panel-item-date">' + dateStr + '</div>' : ''}
         </div>
         ${linkedHtml}
       </div>
