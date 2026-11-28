@@ -3197,3 +3197,19 @@ button.overview-jump:focus-visible { color: var(--ink1); }
 .detail-reading-meta > div { display:flex; flex-direction:column; gap:4px; min-width:0; }
 .detail-reading-meta span { font-size:11px; color:var(--ink3); }
 .detail-reading-meta strong { font-size:15px; font-weight:400; color:var(--ink1); font-variant-numeric:tabular-nums; }
+
+/* Annotation actions share an in-flow header row, with no overlapping absolute controls. */
+.annot-panel-card-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0 8px; min-width:0; }
+.annot-panel-card-heading .annot-panel-item-author { margin:0; min-width:0; }
+.annot-panel-card-actions { display:flex; flex:0 0 auto; align-items:center; justify-content:flex-end; margin-left:auto; gap:2px; }
+.annot-panel-card-actions > button { position:static; display:inline-flex; flex:0 0 auto; align-items:center; justify-content:center; width:38px; min-width:38px; height:44px; min-height:44px; margin:0; padding:0; border:0; background:transparent; }
+.annot-panel-card-actions > button svg { width:16px; height:16px; display:block; margin:0; }
+.annot-panel-card-actions .annot-panel-item-bell { color:var(--ink2); opacity:1; }
+.annot-panel-card-actions .annot-panel-item-del { color:var(--ink3); opacity:.8; }
+.night-mode .annot-panel-card-actions .annot-panel-item-bell { color:var(--ink2); opacity:1; }
+.night-mode .annot-panel-card-actions .annot-panel-item-del { color:var(--ink3); opacity:.8; }
+.annot-panel-card-actions .annot-panel-item-bell.rung,
+.annot-panel-card-actions .annot-panel-item-bell:hover,
+.night-mode .annot-panel-card-actions .annot-panel-item-bell.rung { color:var(--accent); opacity:1; }
+.annot-panel-card-actions .annot-panel-item-del:hover,
+.annot-panel-card-actions .annot-panel-item-del:focus-visible { color:var(--vermillion); opacity:1; }
