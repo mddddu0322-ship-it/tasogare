@@ -1361,7 +1361,13 @@ function initReaderChromeToggle() {
 }
 
 // ===== RENDER =====
+function syncViewportTheme() {
+  document.documentElement.dataset.night = state.nightMode ? '1' : '0';
+  const theme = document.querySelector('meta[name="theme-color"]');
+  if (theme) theme.content = state.nightMode ? '#201f1b' : '#f2eee5';
+}
 function render() {
+  syncViewportTheme();
   const app = document.getElementById('app');
   document.body.dataset.view = state.view;
   applyReaderChromeState();
@@ -2470,6 +2476,7 @@ setInterval(() => {
 }, 60000);
 
 async function init() {
+  syncViewportTheme();
   if (state.nightMode) {
     document.body.classList.add('night-mode');
     document.querySelector('.night-toggle').textContent = '☾';
