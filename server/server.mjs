@@ -398,6 +398,22 @@ function formatBookmark(book, { fidelityPrefix = "p.", reflowPrefix = "§" } = {
   return `${isFidelityBook(book) ? fidelityPrefix : reflowPrefix}${bookmarkAnchorValue(book, latest)}`;
 }
 
+// Existing logs retain daily totals; do not mistake an import timestamp for a reading date.
+function readingSummary(book) {
+  const days = Object.entries(book.reading_log || {}).filter(([day,secs]) => /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Number(secs)) && Number(secs) > 0);
+  const dates = days.map(([day]) => day);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(book.first_read_date || '')) dates.push(book.first_read_date);
+  for (const a of book.annotations || []) {
+    if (a.author === '音音' && a.created_at && Number.isFinite(Date.parse(a.created_at))) dates.push(jstDay(a.created_at));
+  }
+  const updated = Date.parse(book.progress?.updated_at);
+  const created = Date.parse(book.created_at);
+  if (Number.isFinite(updated) && (book.progress?.page > 1 || (Number.isFinite(created) && updated-created > 1000))) {
+    dates.push(jstDay(book.progress.updated_at));
+  }
+  return { first_read_date: dates.sort()[0] || null, reading_total_seconds: days.reduce((total,[,secs]) => total + Number(secs),0) };
+}
+
 function listBooks() {
   if (!existsSync(DATA_DIR)) return [];
   return readdirSync(DATA_DIR)
@@ -426,6 +442,7 @@ function listBooks() {
           has_bookmark: bookmarks.length > 0,
           bookmark_count: bookmarks.length,
           progress: b.progress || null,
+          ...readingSummary(b),
           created_at: b.created_at,
         };
       } catch { return null; }
@@ -1083,6 +1100,7 @@ app.get("/api/books/:id", (req, res) => {
     has_bookmark: bookmarks.length > 0,
     bookmark_count: bookmarks.length,
     progress: book.progress,
+    ...readingSummary(book),
     created_at: book.created_at,
   });
 });
@@ -1290,6 +1308,7 @@ app.post("/api/books/:id/reading-ping", async (req, res) => {
       const secs = Math.min(300, Math.max(0, parseInt(req.body.seconds) || 60));
       if (!book.reading_log) book.reading_log = {};
       const day = todayJST();
+      if (!book.first_read_date) book.first_read_date = readingSummary(book).first_read_date || day;
       book.reading_log[day] = (book.reading_log[day] || 0) + secs;
       book.last_active_at = new Date().toISOString();
       saveBook(book);
@@ -1308,6 +1327,7 @@ app.put("/api/books/:id/progress", async (req, res) => {
     const result = await withFileLock(bookPath(req.params.id), async () => {
       const book = loadBook(req.params.id);
       if (!book) return { status: 404, body: { error: "Not found" } };
+      if (!book.first_read_date) book.first_read_date = readingSummary(book).first_read_date || todayJST();
       book.progress = { page: req.body.page || 0, updated_at: new Date().toISOString() };
       saveBook(book);
       return { status: 200, body: book.progress };
