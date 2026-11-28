@@ -1325,6 +1325,7 @@ function setReaderChromeVisible(visible) {
     saveScroll();
     updateBookmarkControls();
     scheduleReaderFlow();
+    syncScreenReaderClip();
   }
   rememberView();
 }
@@ -1352,9 +1353,9 @@ function finishReaderTap(gesture) {
   if (!isFid() && readerLayout === 'screen') {
     const bounds = readerViewport();
     if (gesture.y >= bounds.top && gesture.y <= bounds.bottom) {
-      if (gesture.x < window.innerWidth * 0.30) { turnReaderScreen(-1); return; }
-      if (gesture.x > window.innerWidth * 0.70) { turnReaderScreen(1); return; }
-      setReaderChromeVisible(!state.readerChromeVisible);
+      if (gesture.x >= window.innerWidth * 0.30 && gesture.x <= window.innerWidth * 0.70) {
+        setReaderChromeVisible(!state.readerChromeVisible);
+      }
       return;
     }
   }
@@ -1904,10 +1905,6 @@ function renderReading() {
   <div class="folio reader-folio fade-in">
     ${state.loading ? '<div class="loading">翻页中…</div>' : renderParagraphs()}
   </div>
-  ${readerLayout === 'screen' ? `<nav class="reader-screen-turns" aria-label="屏幕翻页">
-    <button type="button" class="screen-turn-btn" onclick="turnReaderScreen(-1)" aria-label="上一屏" title="上一屏">${SVG.chevronLeft}</button>
-    <button type="button" class="screen-turn-btn" onclick="turnReaderScreen(1)" aria-label="下一屏" title="下一屏">${SVG.chevronRight}</button>
-  </nav>` : ''}
   <div class="reader-bottombar" id="readerBottombar">
     <div class="reader-bottombar-page">
       <span class="page-slider-label">p.${state.currentPage} / ${state.totalPages}</span>
@@ -2219,6 +2216,7 @@ function repaintParagraph(pid, newIds) {
       node.style.animationDelay = `${i++ * 140}ms`;
     }
   });
+  scheduleScreenReaderClip();
   if (i > 0) {
     fresh.classList.add('margin-wake');
     setTimeout(() => fresh.classList.remove('margin-wake'), 1800);
@@ -2805,18 +2803,80 @@ function setReaderLayout(mode) {
 }
 
 function readerViewport() {
-  const height = Math.min(window.innerHeight, window.visualViewport?.height || window.innerHeight);
-  const rootStyle = getComputedStyle(document.documentElement);
-  const safeTop = parseFloat(rootStyle.getPropertyValue('--reader-safe-top')) || 0;
-  const safeBottom = parseFloat(rootStyle.getPropertyValue('--reader-safe-bottom')) || 0;
-  if (!state.readerChromeVisible) return { top: safeTop + 10, bottom: Math.max(safeTop + 30, height - safeBottom - 10) };
-  const top = Math.max(safeTop, document.querySelector('.reader-topbar')?.offsetHeight || 0);
-  const bar = document.querySelector('.reader-bottombar');
-  // Layout dimensions stay stable while the bars animate in/out. Do not read
-  // the transformed bottom-bar rectangle during its transition.
-  const barBottom = bar ? (parseFloat(getComputedStyle(bar).bottom) || 0) : 0;
-  const bottom = Math.min(height - safeBottom, window.innerHeight - (bar?.offsetHeight || 0) - barBottom);
-  return { top: top + 8, bottom: Math.max(top + 28, bottom - 8) };
+  const vv = window.visualViewport;
+  const probe = document.getElementById('readerViewportProbe');
+  const dynamicHeight = probe?.getBoundingClientRect().height || window.innerHeight;
+  const viewportTop = Math.max(0, vv?.offsetTop || 0);
+  const height = Math.min(window.innerHeight, viewportTop + (vv?.height || window.innerHeight), dynamicHeight);
+  const style = probe ? getComputedStyle(probe) : null;
+  const safeTop = parseFloat(style?.paddingTop) || 0;
+  const safeBottom = parseFloat(style?.paddingBottom) || 0;
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  const top = state.readerChromeVisible ? Math.max(viewportTop + safeTop, document.querySelector('.reader-topbar')?.offsetHeight || 0) + 10 : viewportTop + safeTop + 10;
+  // Safari may overlay its toolbar without reporting the whole occlusion.
+  // Leave an additional conservative buffer in touch screen-turn mode.
+  const guard = readerLayout === 'screen' && touch ? 34 : 10;
+  let bottom = height - Math.max(safeBottom, 10) - guard;
+  if (state.readerChromeVisible) {
+    const bar = document.querySelector('.reader-bottombar');
+    if (bar) {
+      const barBottom = parseFloat(getComputedStyle(bar).bottom) || 0;
+      bottom = Math.min(bottom, window.innerHeight - bar.offsetHeight - barBottom - 10);
+    }
+  }
+  return { top, bottom: Math.max(top + 30, bottom) };
+}
+
+function readerVisibleLines(bounds) {
+  const lines = [];
+  const root = document.querySelector('.reader-flow');
+  if (!root) return lines;
+  for (const el of root.querySelectorAll('.para-text, .margin-note-author, .margin-note-text')) {
+    const rect = el.getBoundingClientRect();
+    if (rect.bottom < bounds.top - 100 || rect.top > bounds.bottom + 100) continue;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (!node.textContent.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) {
+        if (r.height > 0 && r.width > 0) lines.push({top:r.top,bottom:r.bottom});
+      }
+    }
+  }
+  return lines;
+}
+
+// Clip only the screen reader's text to the genuinely visible viewport.
+// Move the clip inward if it would bisect a rendered line.
+function syncScreenReaderClip() {
+  const flow = document.querySelector('.reader-flow');
+  if (!flow) return;
+  if (state.view !== 'reading' || isFid() || readerLayout !== 'screen') {
+    flow.style.removeProperty('clip-path');
+    return;
+  }
+  const bounds = readerViewport();
+  const rect = flow.getBoundingClientRect();
+  let top = bounds.top, bottom = bounds.bottom;
+  const lines = readerVisibleLines(bounds);
+  for (const r of lines) {
+    if (r.top < bounds.top && r.bottom > bounds.top) top = Math.max(top, r.bottom + 1);
+    if (r.top < bounds.bottom && r.bottom > bounds.bottom) bottom = Math.min(bottom, r.top - 1);
+  }
+  const insetTop = Math.max(0, top - rect.top);
+  const insetBottom = Math.max(0, rect.bottom - Math.max(top, bottom));
+  flow.style.clipPath = 'inset(' + insetTop + 'px -48px ' + insetBottom + 'px -48px)';
+}
+
+let readerClipFrame = 0;
+function scheduleScreenReaderClip() {
+  if (readerClipFrame) return;
+  readerClipFrame = requestAnimationFrame(() => {
+    readerClipFrame = 0;
+    syncScreenReaderClip();
+  });
 }
 
 function showFlowRetry(page, flow, prepend) {
@@ -2887,6 +2947,7 @@ async function ensureFlowPage(page) {
 }
 
 function scheduleReaderFlow() {
+  scheduleScreenReaderClip();
   if (flowFrame || state.view !== 'reading' || !state.currentBook || isFid() || state.loading) return;
   flowFrame = requestAnimationFrame(() => {
     flowFrame = 0;
@@ -2926,8 +2987,17 @@ async function turnReaderScreen(direction) {
     if (state.currentBook !== book || state.view !== 'reading' || readerLayout !== 'screen' || readerOverlayIsOpen()) return;
     const last = readerFlowElements().at(-1);
     const max = last ? Math.max(0, window.scrollY + last.getBoundingClientRect().bottom - bounds.bottom + 12) : 0;
-    const next = Math.max(0, Math.min(max, window.scrollY + direction * step));
+    let delta = direction * step;
+    if (direction > 0) {
+      // Repeat the last fully visible line rather than skipping a line that
+      // touches the lower clip. The next screen starts at a complete line.
+      const visible = readerVisibleLines(bounds).filter(r => r.top >= bounds.top && r.bottom <= bounds.bottom - 2);
+      const lastLine = visible.reduce((best,r) => !best || r.top > best.top ? r : best, null);
+      if (lastLine && lastLine.top - bounds.top > 40) delta = Math.min(step, lastLine.top - bounds.top - 3);
+    }
+    const next = Math.max(0, Math.min(max, window.scrollY + delta));
     window.scrollTo({top: next, behavior:'instant'});
+    syncScreenReaderClip();
     saveScroll();
     updateBookmarkControls();
     scheduleReaderFlow();
@@ -2937,7 +3007,13 @@ async function turnReaderScreen(direction) {
 function initReaderFlow() {
   applyReaderLayout();
   document.querySelectorAll('[data-layout-choice]').forEach(btn => btn.addEventListener('click', () => setReaderLayout(btn.dataset.layoutChoice)));
+  const probe = document.createElement('div');
+  probe.id = 'readerViewportProbe';
+  probe.setAttribute('aria-hidden','true');
+  document.body.appendChild(probe);
   window.addEventListener('resize', scheduleReaderFlow, { passive:true });
+  window.visualViewport?.addEventListener('resize', scheduleReaderFlow, { passive:true });
+  window.visualViewport?.addEventListener('scroll', scheduleReaderFlow, { passive:true });
   document.addEventListener('selectionchange', scheduleReaderFlow);
   document.addEventListener('keydown', e => {
     if (state.view !== 'reading' || isFid() || readerLayout !== 'screen' || readerOverlayIsOpen() || e.target.closest?.('input,textarea,button,select,[contenteditable]')) return;
@@ -2946,12 +3022,58 @@ function initReaderFlow() {
       turnReaderScreen(['ArrowRight','PageDown'].includes(e.key) ? 1 : -1);
     }
   });
-  const stopManualScroll = e => {
-    if (state.view === 'reading' && !isFid() && readerLayout === 'screen' &&
-        e.target.closest?.('.reader-flow') && !readerOverlayIsOpen() && window.getSelection()?.isCollapsed !== false) e.preventDefault();
-  };
-  document.addEventListener('touchmove', stopManualScroll, { passive:false });
-  document.addEventListener('wheel', stopManualScroll, { passive:false });
+  let swipe = null;
+  let suppressTapUntil = 0;
+  const swipeEnabled = () => state.view === 'reading' && state.currentBook && !state.loading &&
+    !isFid() && readerLayout === 'screen' && !readerOverlayIsOpen();
+  const allowedSelection = () => window.getSelection()?.isCollapsed !== false;
+  function swipeDirection(dx, dy, elapsed) {
+    if (elapsed > 900 || Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.5) return 0;
+    return dx < 0 ? 1 : -1;
+  }
+  document.addEventListener('touchstart', e => {
+    swipe = null;
+    if (!swipeEnabled() || !allowedSelection() || e.touches.length !== 1 || !e.target.closest?.('.reader-folio')) return;
+    const t = e.touches[0];
+    // Avoid stealing Safari's navigation gesture at the extreme edges.
+    if (t.clientX < 18 || t.clientX > window.innerWidth - 18) return;
+    if (e.target.closest('input,textarea,select,[contenteditable],.flow-retry')) return;
+    swipe = {id:t.identifier,x:t.clientX,y:t.clientY,time:performance.now(),horizontal:false};
+  }, {passive:true});
+  document.addEventListener('touchmove', e => {
+    if (!swipeEnabled() || !allowedSelection()) { swipe = null; return; }
+    if (!swipe || e.touches.length !== 1) { swipe = null; return; }
+    const t = e.touches[0];
+    if (t.identifier !== swipe.id) { swipe=null; return; }
+    const dx = t.clientX-swipe.x, dy=t.clientY-swipe.y;
+    if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)*1.5) swipe.horizontal=true;
+    if (Math.abs(dy) > 24 && Math.abs(dy) > Math.abs(dx)*1.2 && !swipe.horizontal) { swipe=null; return; }
+    if (swipe.horizontal && e.cancelable) e.preventDefault();
+  }, {passive:false});
+  document.addEventListener('touchend', e => {
+    const g=swipe;
+    swipe=null;
+    if (!g || !swipeEnabled() || !allowedSelection()) return;
+    const t=[...e.changedTouches].find(t=>t.identifier===g.id);
+    if (!t) return;
+    const direction=swipeDirection(t.clientX-g.x,t.clientY-g.y,performance.now()-g.time);
+    if (!direction) return;
+    if (e.cancelable) e.preventDefault();
+    suppressTapUntil=Date.now()+350;
+    readerTapGesture=null;
+    readerTapCandidate=null;
+    turnReaderScreen(direction);
+  }, {passive:false});
+  document.addEventListener('touchcancel', () => { swipe=null; }, {passive:true});
+  document.addEventListener('click', e => {
+    if (Date.now()<suppressTapUntil && e.target.closest?.('.reader-folio')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+  document.addEventListener('wheel', e => {
+    if (swipeEnabled() && e.target.closest?.('.reader-folio') && allowedSelection() && e.cancelable) e.preventDefault();
+  }, {passive:false});
 }
 
 init();

@@ -3293,3 +3293,21 @@ body[data-reader-layout="screen"] .folio.reader-folio:not(.fid-folio) {
   }
   body[data-reader-layout="screen"] .paragraph .para-id { left: -9px; width: 24px; }
 }
+
+/* Swipe-only screen reader: the browser's own controls stay outside the
+   conservative visual viewport. Keep full width for paragraph markers. */
+#readerViewportProbe {
+  position: fixed; top: 0; left: 0; width: 0;
+  height: 100vh; height: 100dvh; box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  visibility: hidden; pointer-events: none;
+}
+body[data-reader-layout="screen"] .reader-flow { touch-action: none; }
+body[data-reader-layout="screen"] .reader-screen-turns { display: none; }
+@media (max-width: 600px) {
+  body[data-reader-layout="screen"] .folio.reader-folio:not(.fid-folio) {
+    padding-inline: 19px;
+  }
+  body[data-reader-layout="screen"] .paragraph .para-id { left: -20px; width: 38px; }
+}
