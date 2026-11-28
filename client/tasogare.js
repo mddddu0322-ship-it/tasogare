@@ -1580,7 +1580,7 @@ function renderReadingTraces(book, currentPage, totalPages) {
   const positionLabel = role => {
     const page = role === 'reader' ? readerPage : assistantPage;
     if (page == null) return role === 'reader' ? '暂无进度' : '暂无阅读痕迹';
-    return (role === 'kieran' ? '至少 ' : '') + 'P.' + page + ' · ' + Math.round(page / totalPages * 100) + '%';
+    return 'P.' + page + ' · ' + Math.round(page / totalPages * 100) + '%';
   };
   const cursor = (role,page) => page == null ? '' : `<div class="trace-cursor trace-cursor-${role}" style="--trace-x:${pagePosition(page)}%"></div>`;
   const renderRole = role => {
@@ -1602,7 +1602,7 @@ function renderReadingTraces(book, currentPage, totalPages) {
       <div class="trace-edge" aria-hidden="true">${cursor('reader',readerPage)}${cursor('kieran',assistantPage)}</div>
       ${renderRole('kieran')}
       <div class="trace-scale"><span>1</span><span>书页</span><span>${totalPages || '—'}</span></div>
-      <div class="trace-footer"><span>${groups.length ? '色标可跳转 · 哥哥进度按最远批注估算。' : '读过的痕迹，会慢慢留在这里。'}</span><button type="button" class="trace-all" onclick="openDetailAnnotations()">全部批注 ${SVG.arrowRight}</button></div>
+      <div class="trace-footer"><span>${groups.length ? '轻触色标，翻回留下痕迹的那一页。' : '读过的痕迹，会慢慢留在这里。'}</span><button type="button" class="trace-all" onclick="openDetailAnnotations()">全部批注 ${SVG.arrowRight}</button></div>
     </div>
   </section>`;
 }
