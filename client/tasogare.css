@@ -3049,3 +3049,19 @@ html[data-night="1"] body[data-view="reading"] #app {
   background: linear-gradient(0deg, var(--bg) 0%, rgba(34,47,38,0) 23%),
     linear-gradient(90deg, rgba(24,32,26,.94) 0%, rgba(28,37,30,.83) 45%, rgba(29,38,31,.52) 100%);
 }
+
+/* Annotation overview anchor: touch-friendly, without changing the editorial layout. */
+button.overview-jump {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 10px 0 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+button.overview-jump:hover,
+button.overview-jump:focus-visible { color: var(--ink1); }
