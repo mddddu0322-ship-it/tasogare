@@ -1176,6 +1176,18 @@ app.get("/api/books/:id/annotations", (req, res) => {
     annots.forEach(a => { if (a.reply_to) anchors.add(annotationAnchorKey(a)); });
     annots = annots.filter(a => anchors.has(annotationAnchorKey(a)));
   }
+  if (req.query.with_pages === "1") {
+    // Derive page positions without changing stored annotations or the default API shape.
+    ensurePages(book);
+    const pagesByParagraph = new Map();
+    if (!isFidelityBook(book)) {
+      book.pages.forEach((ids, index) => ids.forEach(id => pagesByParagraph.set(id, index + 1)));
+    }
+    return res.json(annots.map(a => ({
+      ...a,
+      reading_page: isFidelityBook(book) ? a.pdf_page : (pagesByParagraph.get(a.paragraph_id) || null)
+    })));
+  }
   res.json(annots);
 });
 
