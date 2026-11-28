@@ -2109,10 +2109,10 @@ mark.hl-both:hover {
   --accent-deep: #b9954f;
   --jade: #9ca584;
   --jade-soft: rgba(156, 165, 132, 0.17);
-  --border: rgba(225, 219, 204, 0.18);
-  --border-soft: rgba(225, 219, 204, 0.10);
-  --border-strong: rgba(225, 219, 204, 0.34);
-  --rule: rgba(225, 219, 204, 0.44);
+  --border: rgba(181, 198, 164, 0.22);
+  --border-soft: rgba(181, 198, 164, 0.12);
+  --border-strong: rgba(181, 198, 164, 0.38);
+  --rule: rgba(181, 198, 164, 0.46);
   --shadow-paper: 0 20px 54px rgba(0, 0, 0, 0.26), 0 3px 9px rgba(0, 0, 0, 0.18);
   --hl-yinyin: rgba(139, 157, 106, 0.31);
   --hl-yinyin-strong: rgba(139, 157, 106, 0.46);
@@ -3065,3 +3065,32 @@ button.overview-jump {
 }
 button.overview-jump:hover,
 button.overview-jump:focus-visible { color: var(--ink1); }
+
+/* Lightweight editorial polish: quieter framing and consistent small controls. */
+.overview-item {
+  padding: 18px 0 22px;
+  border: 0;
+  border-bottom: 1px solid var(--border-soft);
+  background: transparent;
+  box-shadow: none;
+}
+.annot-panel-item-author,
+.overview-annot-author { font-size: 9px; }
+.annot-panel-item-date,
+.annot-row-date { font-size: 8px; }
+.reader-topbar-actions .nav-btn { min-width: 40px; min-height: 44px; }
+.night-toggle { font-size: 0; }
+.night-toggle svg { width: 16px; height: 16px; display: block; }
+.annot-panel-item-del svg,
+.bookmark-item-delete svg { width: 15px; height: 15px; display: block; margin: auto; }
+
+* { scrollbar-width: thin; scrollbar-color: var(--surface3) var(--bg); }
+*::-webkit-scrollbar { width: 9px; height: 9px; background: var(--bg); }
+*::-webkit-scrollbar-thumb { border: 2px solid var(--bg); border-radius: 999px; background: var(--surface3); }
+*::-webkit-scrollbar-corner { background: var(--bg); }
+
+@media (max-width: 600px) {
+  .search-panel { height: 100svh; }
+  * { scrollbar-width: none; }
+  *::-webkit-scrollbar { width: 0; height: 0; }
+}
