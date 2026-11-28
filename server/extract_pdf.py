@@ -117,6 +117,13 @@ def extract_title(pdf_path):
     name = re.sub(r'\([^)]*\)\s*$', '', name).strip().strip('.')
     return name if len(name) > 1 else os.path.splitext(os.path.basename(pdf_path))[0]
 
+def extract_author(pdf_path):
+    doc = pymupdf.open(pdf_path)
+    meta = doc.metadata
+    author = meta.get("author", "").strip() if meta else ""
+    doc.close()
+    return author
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(json.dumps({"error": "Usage: extract_pdf.py <path>"}))
@@ -128,6 +135,7 @@ if __name__ == "__main__":
         paragraphs = extract_paragraphs(path)
         result = {
             "title": title,
+            "author": extract_author(path),
             "paragraphs": [{"id": i+1, "text": p} for i, p in enumerate(paragraphs)]
         }
         print(json.dumps(result, ensure_ascii=False))

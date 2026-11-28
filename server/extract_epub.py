@@ -84,6 +84,12 @@ def extract_epub(epub_path):
         # multer 落盘名是 randomUUID().ext，兜到它等于没有标题——返空让 server 用 originalname
         title = "" if re.match(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", name, re.I) else name
 
+    author = ""
+    try:
+        author = book.get_metadata("DC", "creator")[0][0].strip()
+    except:
+        pass
+
     # Extract TOC
     toc = extract_toc(book)
 
@@ -118,7 +124,7 @@ def extract_epub(epub_path):
     # Filter out TOC entries that couldn't be matched
     toc = [t for t in toc if "paragraph_id" in t]
 
-    return title, cleaned, toc
+    return title, author, cleaned, toc
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
@@ -127,9 +133,10 @@ if __name__ == "__main__":
 
     path = sys.argv[1]
     try:
-        title, paragraphs, toc = extract_epub(path)
+        title, author, paragraphs, toc = extract_epub(path)
         result = {
             "title": title,
+            "author": author,
             "paragraphs": paragraphs,
             "toc": toc
         }

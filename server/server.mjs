@@ -417,6 +417,7 @@ function listBooks() {
         return {
           id: b.id,
           title: b.title,
+          author: b.author || null,
           filename: b.filename,
           mode: bookMode(b),
           paragraph_count: b.paragraphs?.length || 0,
@@ -921,18 +922,18 @@ if (AUTH_KEY) {
   });
 }
 
-function makeBook(id, title, filename, paragraphs) {
+function makeBook(id, title, filename, paragraphs, author = null) {
   const pages = computePages(paragraphs);
   return {
-    id, title, filename, mode: "reflow", created_at: new Date().toISOString(),
+    id, title, author: author || undefined, filename, mode: "reflow", created_at: new Date().toISOString(),
     paragraphs, pages, annotations: [],
     progress: { page: 1, updated_at: new Date().toISOString() },
   };
 }
 
-function makeFidelityBook(id, title, filename, pageTexts) {
+function makeFidelityBook(id, title, filename, pageTexts, author = null) {
   return {
-    id, title, filename, mode: "fidelity", created_at: new Date().toISOString(),
+    id, title, author: author || undefined, filename, mode: "fidelity", created_at: new Date().toISOString(),
     paragraphs: [],
     page_texts: pageTexts,
     page_count: pageTexts.length,
@@ -993,7 +994,7 @@ app.post("/api/upload-book", upload.single("file"), async (req, res) => {
           if (parsed.error) { try { unlinkSync(safePath); } catch {} return res.status(500).json({ error: parsed.error }); }
           const title = parsed.title || originalname.replace(/\.pdf$/i, "");
           const pageTexts = (parsed.pages || []).map(p => String(p.text || ""));
-          const book = makeFidelityBook(id, title, originalname, pageTexts);
+          const book = makeFidelityBook(id, title, originalname, pageTexts, parsed.author);
           const wordsPayload = {
             book_id: id,
             page_count: pageTexts.length,
@@ -1021,7 +1022,7 @@ app.post("/api/upload-book", upload.single("file"), async (req, res) => {
         const parsed = JSON.parse(result);
         if (parsed.error) { try { unlinkSync(safePath); } catch {} return res.status(500).json({ error: parsed.error }); }
         const title = parsed.title || originalname.replace(/\.pdf$/i, "");
-        const book = makeBook(id, title, originalname, parsed.paragraphs);
+        const book = makeBook(id, title, originalname, parsed.paragraphs, parsed.author);
         if (parsed.toc && parsed.toc.length > 0) book.toc = parsed.toc;
         saveBook(book);
         try { unlinkSync(safePath); } catch {}
@@ -1044,7 +1045,7 @@ app.post("/api/upload-book", upload.single("file"), async (req, res) => {
         const parsed = JSON.parse(result);
         if (parsed.error) { try { unlinkSync(safePath); } catch {} return res.status(500).json({ error: parsed.error }); }
         const title = parsed.title || originalname.replace(/\.epub$/i, "");
-        const book = makeBook(id, title, originalname, parsed.paragraphs);
+        const book = makeBook(id, title, originalname, parsed.paragraphs, parsed.author);
         if (parsed.toc && parsed.toc.length > 0) book.toc = parsed.toc;
         saveBook(book);
         try { unlinkSync(safePath); } catch {}
@@ -1075,7 +1076,7 @@ app.get("/api/books/:id", (req, res) => {
   const bookmarks = ensureBookmarks(book);
   const totalPages = getTotalPages(book);
   res.json({
-    id: book.id, title: book.title, filename: book.filename, mode: bookMode(book),
+    id: book.id, title: book.title, author: book.author || null, filename: book.filename, mode: bookMode(book),
     paragraph_count: book.paragraphs?.length || 0,
     page_count: totalPages,
     annotation_count: (book.annotations || []).length,

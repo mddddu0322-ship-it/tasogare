@@ -77,26 +77,66 @@ const BOOK_COVER_ASSETS = [
   'cover-night.svg',
 ];
 
-function bookCoverVariant(book) {
+const BOOK_COVER_NAMES = ['远山', '枝影', '月轮', '潮汐', '叶脉', '夜岚'];
+const BOOK_COVER_KEY = 'tasogare-cover-v1:';
+
+function defaultBookCoverVariant(book) {
   const seed = String(book?.id || book?.title || 'tasogare');
   let hash = 0;
   for (let i = 0; i < seed.length; i++) hash = ((hash << 5) - hash + seed.charCodeAt(i)) | 0;
   return Math.abs(hash) % BOOK_COVER_ASSETS.length;
 }
 
+function bookCoverVariant(book) {
+  const stored = localStorage.getItem(BOOK_COVER_KEY + book?.id);
+  const saved = stored === null ? NaN : Number(stored);
+  return Number.isInteger(saved) && saved >= 0 && saved < BOOK_COVER_ASSETS.length
+    ? saved
+    : defaultBookCoverVariant(book);
+}
+
+function setBookCoverVariant(bookId, variant) {
+  const next = ((Number(variant) || 0) + BOOK_COVER_ASSETS.length) % BOOK_COVER_ASSETS.length;
+  localStorage.setItem(BOOK_COVER_KEY + bookId, String(next));
+  render();
+}
+
+function cycleBookCover(bookId, event) {
+  event?.stopPropagation();
+  const book = [state.detailBook, state.currentBook, ...state.books].find(item => item?.id === bookId);
+  if (!book) return;
+  setBookCoverVariant(bookId, bookCoverVariant(book) + 1);
+}
+
 function renderBookCover(book, extraClass = '') {
   const variant = bookCoverVariant(book);
   const number = String(variant + 1).padStart(2, '0');
+  const author = String(book?.author || '').trim();
+  const format = String(book?.filename || '').split('.').pop()?.toUpperCase() || 'BOOK';
   return `
     <div class="book-object cover-${variant + 1} ${extraClass}" aria-hidden="true">
       <div class="book-spine"></div>
       <div class="book-cover" style="--cover-art:url('assets/${BOOK_COVER_ASSETS[variant]}')">
         <div class="book-cover-kicker">TASOGARE READING ROOM</div>
-        <div class="book-cover-title">${esc(book?.title || 'Untitled')}</div>
-        <div class="book-cover-mark"><span>誰そ彼</span><span>${number}</span></div>
+        <div class="book-cover-title-wrap">
+          <div class="book-cover-title">${esc(book?.title || 'Untitled')}</div>
+          ${author ? `<div class="book-cover-author">${esc(author)}</div>` : ''}
+        </div>
+        <div class="book-cover-mark"><span>誰そ彼</span><span>${format} · ${number}</span></div>
       </div>
       <div class="book-pages"></div>
     </div>`;
+}
+
+function renderCoverPicker(book) {
+  const active = bookCoverVariant(book);
+  return `<div class="cover-picker" aria-label="选择封面样式">
+    <span class="cover-picker-label">封面</span>
+    <div class="cover-picker-options">
+      ${BOOK_COVER_NAMES.map((name, index) => `<button type="button" class="cover-swatch cover-swatch-${index + 1}${index === active ? ' active' : ''}" onclick="setBookCoverVariant('${book.id}', ${index})" title="${name}" aria-label="使用${name}封面" aria-pressed="${index === active}"><span></span></button>`).join('')}
+    </div>
+    <button type="button" class="cover-cycle" onclick="cycleBookCover('${book.id}', event)">${SVG.arrowRight}<span>换一款</span></button>
+  </div>`;
 }
 
 // ===== API =====
@@ -580,6 +620,7 @@ function showCtxMenu(bookId, e) {
   menu.style.left = Math.min(e.clientX, window.innerWidth - 160) + 'px';
   menu.style.position = 'fixed';
   menu.innerHTML = `
+    <button class="ctx-item" onclick="hideCtxMenu();cycleBookCover('${bookId}', event)">更换封面</button>
     <button class="ctx-item" onclick="hideCtxMenu();renameBook('${bookId}')">重命名</button>
     <button class="ctx-item danger" onclick="hideCtxMenu();showConfirmDialog('确定将这本书移出书架？', ()=>deleteBook('${bookId}'))">移出书架</button>`;
   document.body.appendChild(menu);
@@ -1536,6 +1577,7 @@ function renderDetail() {
           <button type="button" class="detail-title-edit" onclick="renameBook('${b.id}')" title="编辑书名" aria-label="编辑书名">${SVG.pencil}</button>
         </div>
         ${metaParts.length ? `<div class="detail-meta">${metaParts.join(' · ')}</div>` : ''}
+        ${renderCoverPicker(b)}
       </div>
     </div>
 

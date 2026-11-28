@@ -38,6 +38,14 @@ def extract_title(pdf_path):
     return name if len(name) > 1 else os.path.splitext(os.path.basename(pdf_path))[0]
 
 
+def extract_author(pdf_path):
+    doc = pymupdf.open(pdf_path)
+    meta = doc.metadata
+    author = meta.get("author", "").strip() if meta else ""
+    doc.close()
+    return author
+
+
 def extract_pages(pdf_path):
     doc = pymupdf.open(pdf_path)
     pages = []
@@ -65,6 +73,7 @@ if __name__ == "__main__":
         pages = extract_pages(path)
         print(json.dumps({
             "title": extract_title(path),
+            "author": extract_author(path),
             "page_count": len(pages),
             "pages": pages,
         }, ensure_ascii=False))
