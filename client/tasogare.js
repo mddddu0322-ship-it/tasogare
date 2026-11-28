@@ -1572,13 +1572,23 @@ function traceLanes(groups, totalPages) {
 function renderReadingTraces(book, currentPage, totalPages) {
   const fid = book.mode === 'fidelity';
   const groups = buildReadingTraceGroups(state.detailAnnotations, fid, totalPages);
-  const progress = totalPages > 1 ? 100 * (currentPage - 1) / (totalPages - 1) : 0;
+  const pagePosition = page => totalPages > 1 ? Math.max(0,Math.min(100,100 * (page - 1) / (totalPages - 1))) : 0;
+  const readerPage = totalPages > 0 ? Math.max(1,Math.min(totalPages,currentPage)) : null;
+  // The assistant has no separate persisted read cursor; the furthest annotated page is a lower bound.
+  const assistantPages = groups.filter(g => g.role === 'kieran').map(g => g.page);
+  const assistantPage = assistantPages.length ? Math.max(...assistantPages) : null;
+  const positionLabel = role => {
+    const page = role === 'reader' ? readerPage : assistantPage;
+    if (page == null) return role === 'reader' ? '暂无进度' : '暂无阅读痕迹';
+    return (role === 'kieran' ? '至少 ' : '') + 'P.' + page + ' · ' + Math.round(page / totalPages * 100) + '%';
+  };
+  const cursor = (role,page) => page == null ? '' : `<div class="trace-cursor trace-cursor-${role}" style="--trace-x:${pagePosition(page)}%"></div>`;
   const renderRole = role => {
     const list = groups.filter(g => g.role === role);
     const lanes = traceLanes(list, totalPages);
     const label = role === 'reader' ? READER_LABEL : KIERAN_LABEL;
     return `<div class="trace-role trace-${role}">
-      <div class="trace-legend"><span class="trace-dot"></span>${label}<span class="trace-role-count">${list.reduce((n,g)=>n+g.count,0)} 条</span></div>
+      <div class="trace-legend"><span class="trace-dot"></span>${label}<span class="trace-position">${positionLabel(role)}</span><span class="trace-role-count">${list.reduce((n,g)=>n+g.count,0)} 条</span></div>
       <div class="trace-lanes">${lanes.length ? lanes.map(lane => `<div class="trace-lane">${lane.map(g => {
         const name = (fid ? '第'+g.page+'页' : '第'+g.anchor+'段 · 第'+g.page+'页') + ' · '+g.count+'条';
         return `<button class="trace-mark" type="button" style="--trace-x:${g.x}%" onclick="jumpFromDetailTrace(${g.anchor}, ${g.page}, ${fid})" title="${name}" aria-label="${label}，${name}"><span></span>${g.count>1?`<small>${g.count}</small>`:''}</button>`;
@@ -1586,13 +1596,13 @@ function renderReadingTraces(book, currentPage, totalPages) {
     </div>`;
   };
   return `<section class="annot-card trace-card">
-    <div class="annot-card-header"><span class="annot-card-title">阅读痕迹</span><span class="annot-card-count">${state.detailAnnotations.length} 条</span></div>
+    <div class="annot-card-header"><span class="annot-card-title">共读痕迹</span><span class="annot-card-count">${state.detailAnnotations.length} 条</span></div>
     <div class="trace-inner">
       ${renderRole('reader')}
-      <div class="trace-edge" aria-hidden="true"><div class="trace-cursor" style="--trace-x:${Math.max(0,Math.min(100,progress))}%"></div></div>
+      <div class="trace-edge" aria-hidden="true">${cursor('reader',readerPage)}${cursor('kieran',assistantPage)}</div>
       ${renderRole('kieran')}
-      <div class="trace-scale"><span>1</span><span>p.${currentPage} · 当前</span><span>${totalPages || '—'}</span></div>
-      <div class="trace-footer"><span>${groups.length ? '轻触色标，翻回留下痕迹的那一页。' : '读过的痕迹，会慢慢留在这里。'}</span><button type="button" class="trace-all" onclick="openDetailAnnotations()">全部批注 ${SVG.arrowRight}</button></div>
+      <div class="trace-scale"><span>1</span><span>书页</span><span>${totalPages || '—'}</span></div>
+      <div class="trace-footer"><span>${groups.length ? '色标可跳转 · 哥哥进度按最远批注估算。' : '读过的痕迹，会慢慢留在这里。'}</span><button type="button" class="trace-all" onclick="openDetailAnnotations()">全部批注 ${SVG.arrowRight}</button></div>
     </div>
   </section>`;
 }
@@ -1621,16 +1631,7 @@ function renderDetail() {
 
   const currentPage = getPosition(b).page;
   const totalPages = b.total_pages || b.page_count || 0;   // 书列表 API 的字段是 page_count
-  const myPct = totalPages > 0 ? Math.round((currentPage / totalPages) * 100) : 0;
-
   const isFidBook = b.mode === 'fidelity';
-  const kieranAnnots = state.detailAnnotations.filter(a => a.author === '克先生');
-  // 克先生读到哪：reflow 按段落号/段落总数，fidelity 按 PDF 页/总页数
-  const anchorOf = a => (a.anchor_mode === 'fidelity' ? a.pdf_page : a.paragraph_id) || 0;
-  const kieranMaxPara = kieranAnnots.length > 0 ? Math.max(...kieranAnnots.map(anchorOf)) : 0;
-  const paraCount = isFidBook ? (totalPages || 0) : (b.paragraph_count || 0);
-  const kieranPct = paraCount > 0 ? Math.min(100, Math.round((kieranMaxPara / paraCount) * 100)) : 0;
-  const hasKieranProgress = kieranMaxPara > 0;
 
   const metaParts = [];
   if (totalPages > 0) metaParts.push(`${totalPages} 页`);
@@ -1666,28 +1667,6 @@ function renderDetail() {
       <span>${currentPage > 1 ? '继续阅读 · P.' + currentPage : '开始阅读'}</span>
       ${SVG.arrowRight}
     </button>
-
-    <div class="progress-card">
-      <div class="progress-header">
-        <span class="progress-title">共读进度</span>
-        ${totalPages > 0 ? `<span class="progress-pages">${totalPages} PAGES</span>` : ''}
-      </div>
-      <div class="progress-row">
-        <div class="progress-row-header">
-          <span class="progress-label">${READER_LABEL}</span>
-          <span class="progress-pct jade">p.${currentPage} · ${myPct}%</span>
-        </div>
-        <div class="bar-gauge"><div class="bar-gauge-fill jade" style="width:${myPct}%"></div></div>
-      </div>
-      ${hasKieranProgress ? `
-      <div class="progress-row" style="margin-top:12px">
-        <div class="progress-row-header">
-          <span class="progress-label">${KIERAN_LABEL}</span>
-          <span class="progress-pct amber">~${kieranPct}%</span>
-        </div>
-        <div class="bar-gauge"><div class="bar-gauge-fill amber" style="width:${kieranPct}%"></div></div>
-      </div>` : ''}
-    </div>
 
     ${renderReadingTraces(b, currentPage, totalPages)}
 
