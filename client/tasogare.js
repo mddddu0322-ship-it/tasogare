@@ -21,7 +21,7 @@ const SVG = {
 };
 
 // Display labels are independent from legacy stored author IDs.
-const KIERAN_LABEL = '哥哥';
+const KIERAN_LABEL = 'G老师';
 const READER_LABEL = '我';
 
 let state = {
@@ -751,7 +751,7 @@ function closeAnnotPanel() {
 
 // 摇铃：她想聊这条 → tasogare 推 bell 事件 → 克先生的心跳信封+快拍，他会主动来 chat
 function bellBtnHtml(annotId, styleStr) {
-  return '<button class="annot-panel-item-bell" data-id="' + esc(annotId) + '" title="邀请哥哥共读"' +
+  return '<button class="annot-panel-item-bell" data-id="' + esc(annotId) + '" title="邀请G老师共读"' +
     (styleStr ? ' style="' + styleStr + '"' : '') + '>' + SVG.bell + '</button>';
 }
 
@@ -765,7 +765,7 @@ async function ringBell(annotId, btn) {
     if (r && r.ok) {
       btn.classList.add('rung');
       btn.title = '已发送共读邀请';
-      setTimeout(() => { btn.classList.remove('rung'); btn.title = '邀请哥哥共读'; }, 3000);
+      setTimeout(() => { btn.classList.remove('rung'); btn.title = '邀请G老师共读'; }, 3000);
     }
   } catch (e) { /* 端点不在/网络抖动：铃不响就是不响，别炸面板 */ }
 }
