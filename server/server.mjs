@@ -244,6 +244,100 @@ function saveBook(book) {
   persistence.write(p, JSON.stringify(book, null, 2), "utf-8");
 }
 
+function bookmarkAnchorValue(book, bookmark) {
+  return isFidelityBook(book) ? bookmark?.pdf_page : bookmark?.paragraph_id;
+}
+
+function bookmarkLabel(book, bookmark) {
+  const anchor = bookmarkAnchorValue(book, bookmark);
+  return `${isFidelityBook(book) ? "p." : "§"}${anchor}`;
+}
+
+function bookmarkSnippet(book, bookmark) {
+  if (bookmark?.snippet) return bookmark.snippet;
+  if (isFidelityBook(book)) return normalizeText(getFidelityPageText(book, bookmark?.pdf_page)).slice(0, 120);
+  const para = (book.paragraphs || []).find(p => p.id === bookmark?.paragraph_id);
+  return normalizeText(para?.text).slice(0, 120);
+}
+
+function createBookmark(book, anchor, overrides = {}) {
+  const fidelity = isFidelityBook(book);
+  const value = fidelity ? anchor.pdf_page : anchor.paragraph_id;
+  const bookmark = {
+    id: overrides.id || randomUUID().slice(0, 8),
+    anchor_mode: fidelity ? "fidelity" : "reflow",
+    ...(fidelity ? { pdf_page: value } : { paragraph_id: value }),
+    page: fidelity ? value : getPageForParagraph(book, value),
+    snippet: "",
+    created_at: overrides.created_at || new Date().toISOString(),
+    ...(overrides.legacy ? { legacy: true } : {}),
+  };
+  bookmark.snippet = bookmarkSnippet(book, bookmark);
+  return bookmark;
+}
+
+function normalizeBookmarks(book) {
+  let changed = false;
+  if (!Array.isArray(book.bookmarks)) {
+    book.bookmarks = [];
+    changed = true;
+  }
+
+  if (book.bookmark != null) {
+    const legacyAnchor = Number(book.bookmark);
+    const exists = book.bookmarks.some(b => bookmarkAnchorValue(book, b) === legacyAnchor);
+    if (Number.isInteger(legacyAnchor) && legacyAnchor > 0 && !exists) {
+      const legacyId = `legacy-${createHash("sha256").update(`${book.id}:${bookMode(book)}:${legacyAnchor}`).digest("hex").slice(0, 8)}`;
+      book.bookmarks.push(createBookmark(book,
+        isFidelityBook(book) ? { pdf_page: legacyAnchor } : { paragraph_id: legacyAnchor },
+        { id: legacyId, created_at: book.created_at || book.progress?.updated_at || new Date().toISOString(), legacy: true }
+      ));
+      changed = true;
+    }
+  }
+
+  for (const bookmark of book.bookmarks) {
+    const fidelity = bookmark.anchor_mode === "fidelity" || (isFidelityBook(book) && bookmark.pdf_page != null);
+    const value = Number(fidelity ? bookmark.pdf_page : bookmark.paragraph_id);
+    if (!bookmark.id) { bookmark.id = randomUUID().slice(0, 8); changed = true; }
+    if (!bookmark.anchor_mode) { bookmark.anchor_mode = fidelity ? "fidelity" : "reflow"; changed = true; }
+    if (!bookmark.created_at) { bookmark.created_at = book.created_at || new Date().toISOString(); changed = true; }
+    const page = fidelity ? value : getPageForParagraph(book, value);
+    if (bookmark.page !== page) { bookmark.page = page; changed = true; }
+    const snippet = bookmarkSnippet(book, bookmark);
+    if (bookmark.snippet !== snippet) { bookmark.snippet = snippet; changed = true; }
+  }
+
+  const latest = book.bookmarks[book.bookmarks.length - 1] || null;
+  const legacyValue = latest ? bookmarkAnchorValue(book, latest) : null;
+  if (book.bookmark !== legacyValue) {
+    book.bookmark = legacyValue;
+    changed = true;
+  }
+  return changed;
+}
+
+function ensureBookmarks(book) {
+  if (normalizeBookmarks(book)) saveBook(book);
+  return book.bookmarks;
+}
+
+function migrateLegacyBookmarks() {
+  let migrated = 0;
+  for (const file of readdirSync(DATA_DIR).filter(f => f.endsWith(".json"))) {
+    try {
+      const book = JSON.parse(readFileSync(join(DATA_DIR, file), "utf-8"));
+      if (!book?.id || !book?.title) continue;
+      if (normalizeBookmarks(book)) {
+        saveBook(book);
+        migrated++;
+      }
+    } catch {}
+  }
+  if (migrated) console.log(`Bookmark migration completed for ${migrated} book(s)`);
+  return migrated;
+}
+
 function computePages(paragraphs) {
   if (!paragraphs || paragraphs.length === 0) return [];
   const pages = [];
@@ -297,8 +391,11 @@ function getPageForParagraph(book, paraId) {
 }
 
 function formatBookmark(book, { fidelityPrefix = "p.", reflowPrefix = "§" } = {}) {
-  if (!book?.bookmark) return null;
-  return `${isFidelityBook(book) ? fidelityPrefix : reflowPrefix}${book.bookmark}`;
+  if (!book) return null;
+  const bookmarks = ensureBookmarks(book);
+  const latest = bookmarks[bookmarks.length - 1];
+  if (!latest) return null;
+  return `${isFidelityBook(book) ? fidelityPrefix : reflowPrefix}${bookmarkAnchorValue(book, latest)}`;
 }
 
 function listBooks() {
@@ -316,6 +413,7 @@ function listBooks() {
           saveBook(b);
         }
         const pageCount = getTotalPages(b);
+        const bookmarks = ensureBookmarks(b);
         return {
           id: b.id,
           title: b.title,
@@ -324,7 +422,8 @@ function listBooks() {
           paragraph_count: b.paragraphs?.length || 0,
           page_count: pageCount,
           annotation_count: b.annotations?.length || 0,
-          has_bookmark: !!b.bookmark,
+          has_bookmark: bookmarks.length > 0,
+          bookmark_count: bookmarks.length,
           progress: b.progress || null,
           created_at: b.created_at,
         };
@@ -345,6 +444,11 @@ function getPage(book, pageNum) {
   const paras = (book.paragraphs || []).filter(p => paraIds.has(p.id));
   return { page: pageNum, total_pages: total, paragraphs: paras };
 }
+
+// JSON files in Supabase Storage remain the source of truth. Upgrade the
+// legacy single bookmark in place once, while keeping book.bookmark as a
+// compatibility pointer for older clients.
+migrateLegacyBookmarks();
 
 function readingStatus() {
   const day = todayJST();
@@ -379,10 +483,27 @@ function createMcp() {
     if (books.length === 0) return { content: [{ type: "text", text: "书架空空如也。" }] };
     const text = books.map(b => {
       const book = loadBook(b.id);
-      const bookmark = formatBookmark(book);
-      return `📖 ${b.title} (${b.paragraph_count}段, ${b.page_count}页)\n   ID: ${b.id}\n   批注: ${b.annotation_count} | 书签: ${bookmark || "无"}\n   进度: ${b.progress ? `第${b.progress.page}页` : "未开始"}`;
+      const bookmarks = ensureBookmarks(book);
+      return `📖 ${b.title} (${b.paragraph_count}段, ${b.page_count}页)\n   ID: ${b.id}\n   批注: ${b.annotation_count} | 书签: ${bookmarks.length}枚\n   进度: ${b.progress ? `第${b.progress.page}页` : "未开始"}`;
     }).join("\n\n");
     return { content: [{ type: "text", text }] };
+  });
+
+  server.tool("read_bookmarks", "读取一本书的全部书签", {
+    book_id: z.string().describe("书籍ID"),
+  }, async ({ book_id }) => {
+    const book = loadBook(book_id);
+    if (!book) return { content: [{ type: "text", text: "找不到这本书。" }] };
+    const bookmarks = ensureBookmarks(book);
+    if (!bookmarks.length) return { content: [{ type: "text", text: `《${book.title}》暂无书签。` }] };
+    const lines = bookmarks.map((bookmark, index) => {
+      const location = bookmarkLabel(book, bookmark);
+      const page = bookmark.page ? `p.${bookmark.page}` : "";
+      const time = bookmark.created_at ? bookmark.created_at : "时间未知";
+      const snippet = bookmarkSnippet(book, bookmark) || "（附近正文不可用）";
+      return `${index + 1}. ${location}${page && page !== location ? ` · ${page}` : ""}\n   ID: ${bookmark.id}\n   ${snippet}\n   添加于 ${time}`;
+    });
+    return { content: [{ type: "text", text: `《${book.title}》书签（${bookmarks.length}枚）\n\n${lines.join("\n\n")}` }] };
   });
 
   server.tool("read_pages", "分页读取书籍内容", {
@@ -422,7 +543,11 @@ function createMcp() {
       const replyInfo = a.reply_to ? `\n  ↩ 回复批注 ${a.reply_to}` : "";
       if (annotationMode(a) === "fidelity") {
         const pageText = getFidelityPageText(book, a.pdf_page);
-        const body = a.type === "highlight" ? `📌 「${a.quote}」` : `💬 ${a.text}\n  原文: 「${a.quote}」`;
+        const body = a.type === "highlight"
+          ? `📌 「${a.quote}」`
+          : a.quote
+            ? `💬 ${a.text}\n  原文: 「${a.quote}」`
+            : `💬 ${a.text}\n  整页批注`;
         return `--- 批注 ${a.id} (${authorLabel(a.author)}) ---\n` +
           `PDF 页 [p.${a.pdf_page}]: ${pageSnippet(pageText, a.quote)}\n` +
           `${body}${replyInfo}`;
@@ -460,15 +585,15 @@ function createMcp() {
         const page = parsePositiveInt(pdf_page);
         const total = getTotalPages(book);
         if (!page || page > total) return { content: [{ type: "text", text: `PDF 页码无效。共${total}页。` }] };
-        if (!quote || !quote.trim()) return { content: [{ type: "text", text: "fidelity 书需要提供 quote。" }] };
-        if (!textIncludesQuote(getFidelityPageText(book, page), quote)) {
+        if (quote && quote.trim() && !textIncludesQuote(getFidelityPageText(book, page), quote)) {
           return { content: [{ type: "text", text: "这一页原文中找不到这段 quote，请确认引用准确。" }] };
         }
         const annot = {
           id: randomUUID().slice(0, 8),
           anchor_mode: "fidelity",
           pdf_page: page,
-          quote,
+          quote: quote || "",
+          page_note: !quote,
           prefix: prefix || "",
           suffix: suffix || "",
           position: Number.isInteger(position) ? position : null,
@@ -583,9 +708,9 @@ function createMcp() {
     const totalPages = getTotalPages(book);
     const p = book.progress || { page: 0 };
     const pct = totalPages > 0 ? Math.round((p.page / totalPages) * 100) : 0;
-    const bookmark = formatBookmark(book, { fidelityPrefix: "第", reflowPrefix: "§" });
-    const bookmarkText = bookmark
-      ? (isFidelityBook(book) ? `\n书签夹在${bookmark}页` : `\n书签在 ${bookmark}`)
+    const bookmarks = ensureBookmarks(book);
+    const bookmarkText = bookmarks.length
+      ? `\n书签共 ${bookmarks.length} 枚：${bookmarks.map(b => bookmarkLabel(book, b)).join("、")}`
       : "";
     return { content: [{ type: "text", text: `《${book.title}》阅读进度：第${p.page}/${totalPages}页 (${pct}%)${bookmarkText}` }] };
   });
@@ -672,11 +797,11 @@ function createMcp() {
     const mins = Math.round(st.total_seconds / 60);
     const lines = st.books.map(b => {
       const book = loadBook(b.id);
-      const bookmark = formatBookmark(book);
+      const bookmarkCount = ensureBookmarks(book).length;
       return `《${b.title}》 ${Math.round(b.seconds / 60)}分钟 · 第${b.page}/${b.total_pages}页` +
         (b.annotations_today ? ` · 批注/划线+${b.annotations_today}` : "") +
         (b.vocab_today ? ` · 生词+${b.vocab_today}` : "") +
-        (bookmark ? ` · 书签 ${bookmark}` : "");
+        (bookmarkCount ? ` · 书签 ${bookmarkCount}枚` : "");
     });
     return { content: [{ type: "text", text: `今天（${st.date}）共读书 ${mins} 分钟\n` + lines.join("\n") }] };
   });
@@ -947,13 +1072,15 @@ app.get("/api/books/:id", (req, res) => {
   const book = loadBook(req.params.id);
   if (!book) return res.status(404).json({ error: "Not found" });
   ensurePages(book);
+  const bookmarks = ensureBookmarks(book);
   const totalPages = getTotalPages(book);
   res.json({
     id: book.id, title: book.title, filename: book.filename, mode: bookMode(book),
     paragraph_count: book.paragraphs?.length || 0,
     page_count: totalPages,
     annotation_count: (book.annotations || []).length,
-    has_bookmark: !!book.bookmark,
+    has_bookmark: bookmarks.length > 0,
+    bookmark_count: bookmarks.length,
     progress: book.progress,
     created_at: book.created_at,
   });
@@ -1063,19 +1190,21 @@ app.post("/api/books/:id/annotations", async (req, res) => {
       if (isFidelityBook(book)) {
         const pdfPage = parsePositiveInt(req.body.pdf_page);
         const quote = String(req.body.quote || "");
+        const annotType = type || "highlight";
         const total = getTotalPages(book);
         if (!pdfPage || pdfPage > total) return { status: 400, body: { error: `Invalid pdf_page. Total: ${total}` } };
-        if (!quote.trim()) return { status: 400, body: { error: "Missing quote" } };
+        if (annotType === "highlight" && !quote.trim()) return { status: 400, body: { error: "Missing quote" } };
         annot = {
           id: randomUUID().slice(0, 8),
           anchor_mode: "fidelity",
           pdf_page: pdfPage,
           quote,
+          page_note: annotType === "note" && !quote.trim(),
           prefix: req.body.prefix || "",
           suffix: req.body.suffix || "",
           position: Number.isInteger(req.body.position) ? req.body.position : null,
           rects: Array.isArray(req.body.rects) ? req.body.rects : [],
-          type: type || "highlight",
+          type: annotType,
           text: text || (type === "note" ? "" : quote),
           author: req.body.author || "音音",
           reply_to: reply_to || null,
@@ -1088,11 +1217,13 @@ app.post("/api/books/:id/annotations", async (req, res) => {
           paragraph_text: getFidelityPageText(book, pdfPage).slice(0, 200),
         };
       } else {
-        if (!paragraph_id) return { status: 400, body: { error: "Missing paragraph_id" } };
+        const paraId = Number(paragraph_id);
+        const para = (book.paragraphs || []).find(p => p.id === paraId);
+        if (!Number.isInteger(paraId) || !para) return { status: 400, body: { error: "Missing or invalid paragraph_id" } };
         annot = {
           id: randomUUID().slice(0, 8),
           anchor_mode: "reflow",
-          paragraph_id,
+          paragraph_id: paraId,
           type: type || "highlight",
           text: text || "",
           author: req.body.author || "音音",
@@ -1100,10 +1231,9 @@ app.post("/api/books/:id/annotations", async (req, res) => {
           highlight_id: highlight_id || null,
           created_at: new Date().toISOString(),
         };
-        const para = (book.paragraphs || []).find(p => p.id === paragraph_id);
         pushPayload = {
           type: annot.type, author: annot.author, book_id: book.id, book_title: book.title,
-          paragraph_id, text: annot.text || "",
+          paragraph_id: paraId, text: annot.text || "",
           paragraph_text: para?.text || "",
         };
       }
@@ -1178,6 +1308,8 @@ app.post("/api/books/:id/bookmarks", async (req, res) => {
     const result = await withFileLock(bookPath(req.params.id), async () => {
       const book = loadBook(req.params.id);
       if (!book) return { status: 404, body: { error: "Not found" } };
+      const bookmarks = ensureBookmarks(book);
+      let anchor;
       if (isFidelityBook(book)) {
         const rawPdfPage = req.body.pdf_page;
         const pdf_page = (typeof rawPdfPage === "number" || typeof rawPdfPage === "string")
@@ -1187,24 +1319,31 @@ app.post("/api/books/:id/bookmarks", async (req, res) => {
         if (!Number.isInteger(pdf_page) || pdf_page < 1 || pdf_page > pageCount) {
           return { status: 400, body: { error: `pdf_page must be an integer between 1 and ${pageCount}` } };
         }
-        if (book.bookmark === pdf_page) {
-          book.bookmark = null;
-          saveBook(book);
-          return { status: 200, body: { action: "removed", pdf_page } };
+        anchor = { pdf_page };
+      } else {
+        const paragraph_id = Number(req.body.paragraph_id);
+        const para = (book.paragraphs || []).find(p => p.id === paragraph_id);
+        if (!Number.isInteger(paragraph_id) || !para) {
+          return { status: 400, body: { error: "paragraph_id must reference an existing paragraph" } };
         }
-        book.bookmark = pdf_page;
-        saveBook(book);
-        return { status: 200, body: { action: "set", pdf_page } };
+        anchor = { paragraph_id };
       }
-      const { paragraph_id } = req.body;
-      if (book.bookmark === paragraph_id) {
-        book.bookmark = null;
+
+      const value = isFidelityBook(book) ? anchor.pdf_page : anchor.paragraph_id;
+      const existingIndex = bookmarks.findIndex(b => bookmarkAnchorValue(book, b) === value);
+      if (existingIndex >= 0) {
+        const [removed] = bookmarks.splice(existingIndex, 1);
+        const latest = bookmarks[bookmarks.length - 1] || null;
+        book.bookmark = latest ? bookmarkAnchorValue(book, latest) : null;
         saveBook(book);
-        return { status: 200, body: { action: "removed", paragraph_id } };
+        return { status: 200, body: { action: "removed", bookmark: removed, bookmarks } };
       }
-      book.bookmark = paragraph_id;
+
+      const bookmark = createBookmark(book, anchor);
+      bookmarks.push(bookmark);
+      book.bookmark = value;
       saveBook(book);
-      return { status: 200, body: { action: "set", paragraph_id } };
+      return { status: 200, body: { action: "set", bookmark, bookmarks } };
     });
     res.status(result.status).json(result.body);
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -1213,14 +1352,31 @@ app.post("/api/books/:id/bookmarks", async (req, res) => {
 app.get("/api/books/:id/bookmarks", (req, res) => {
   const book = loadBook(req.params.id);
   if (!book) return res.status(404).json({ error: "Not found" });
-  if (book.bookmark) {
-    if (isFidelityBook(book)) {
-      return res.json({ bookmark: book.bookmark, page: book.bookmark });
-    }
-    const page = getPageForParagraph(book, book.bookmark);
-    return res.json({ bookmark: book.bookmark, page });
-  }
-  res.json({ bookmark: null, page: null });
+  const bookmarks = ensureBookmarks(book);
+  const latest = bookmarks[bookmarks.length - 1] || null;
+  res.json({
+    bookmarks,
+    bookmark: latest ? bookmarkAnchorValue(book, latest) : null,
+    page: latest?.page || null,
+  });
+});
+
+app.delete("/api/books/:id/bookmarks/:bookmarkId", async (req, res) => {
+  try {
+    const result = await withFileLock(bookPath(req.params.id), async () => {
+      const book = loadBook(req.params.id);
+      if (!book) return { status: 404, body: { error: "Not found" } };
+      const bookmarks = ensureBookmarks(book);
+      const index = bookmarks.findIndex(b => b.id === req.params.bookmarkId);
+      if (index < 0) return { status: 404, body: { error: "Bookmark not found" } };
+      const [removed] = bookmarks.splice(index, 1);
+      const latest = bookmarks[bookmarks.length - 1] || null;
+      book.bookmark = latest ? bookmarkAnchorValue(book, latest) : null;
+      saveBook(book);
+      return { status: 200, body: { ok: true, bookmark: removed, bookmarks } };
+    });
+    res.status(result.status).json(result.body);
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.delete("/api/books/:id/annotations/:annotId", async (req, res) => {
@@ -1249,6 +1405,27 @@ app.delete("/api/books/:id/annotations/:annotId", async (req, res) => {
       if (newIdx >= 0) book.annotations.splice(newIdx, 1);
       saveBook(book);
       return { status: 200, body: { ok: true, deleted } };
+    });
+    res.status(result.status).json(result.body);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.put("/api/books/:id/annotations/:annotId", async (req, res) => {
+  try {
+    const result = await withFileLock(bookPath(req.params.id), async () => {
+      const book = loadBook(req.params.id);
+      if (!book) return { status: 404, body: { error: "Not found" } };
+      const annot = (book.annotations || []).find(a => a.id === req.params.annotId);
+      if (!annot) return { status: 404, body: { error: "Annotation not found" } };
+      if (annot.type !== "note" || annot.author === "克先生") {
+        return { status: 403, body: { error: "Only reader notes can be edited" } };
+      }
+      const text = String(req.body?.text || "").trim();
+      if (!text) return { status: 400, body: { error: "Missing text" } };
+      annot.text = text;
+      annot.updated_at = new Date().toISOString();
+      saveBook(book);
+      return { status: 200, body: annot };
     });
     res.status(result.status).json(result.body);
   } catch (e) { res.status(500).json({ error: e.message }); }

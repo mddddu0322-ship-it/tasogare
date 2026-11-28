@@ -30,7 +30,7 @@ let state = {
   totalPages: 0,
   paragraphs: [],
   annotations: [],
-  bookmark: null,
+  bookmarks: [],
   nightMode: localStorage.getItem('tasogare-night') === '1',
   readerChromeVisible: true,
   loading: false,
@@ -48,6 +48,8 @@ let state = {
   panelParaId: null,
   panelHighlightText: null,
   panelAnnotId: null,
+  panelReplyTo: null,
+  panelEditId: null,
   // fidelity 书的 panel 锚（panelParaId 的 PDF 页版；两套字段不复用）
   panelPdfPage: null,
   panelQuote: null,
@@ -194,7 +196,15 @@ async function savePageProgress(scroll = 0) {
     console.warn('Reading progress will retry on reopen', e);
   }
 }
-window.addEventListener('scroll', saveScroll, { passive: true });
+let bookmarkControlFrame = 0;
+window.addEventListener('scroll', () => {
+  saveScroll();
+  if (state.view !== 'reading' || bookmarkControlFrame) return;
+  bookmarkControlFrame = requestAnimationFrame(() => {
+    bookmarkControlFrame = 0;
+    updateBookmarkControls();
+  });
+}, { passive: true });
 window.addEventListener('pagehide', saveScroll);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') saveScroll();
@@ -277,7 +287,7 @@ async function openDetail(id) {
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
-async function openBook(id, jumpBookmark = false, readerChromeVisible = true) {
+async function openBook(id, bookmarkTarget = null, readerChromeVisible = true) {
   saveScroll();
   state.readerChromeVisible = readerChromeVisible;
   state.loading = true; render();
@@ -286,16 +296,14 @@ async function openBook(id, jumpBookmark = false, readerChromeVisible = true) {
     const position = getPosition(book);
     state.currentBook = book;
     const bmData = await api('/books/' + id + '/bookmarks');
-    state.bookmark = bmData?.bookmark || null;
+    state.bookmarks = Array.isArray(bmData?.bookmarks) ? bmData.bookmarks : [];
     state.currentPage = position.page;
     let scroll = position.scroll;
-    if (jumpBookmark && state.bookmark) {
-      if (book.mode === 'fidelity') {
-        state.currentPage = state.bookmark;
-      } else {
-        const data = await api('/books/' + id + '/page-for/' + state.bookmark);
-        state.currentPage = data?.page || position.page;
-      }
+    const targetBookmark = bookmarkTarget
+      ? state.bookmarks.find(b => b.id === bookmarkTarget) || state.bookmarks[state.bookmarks.length - 1]
+      : null;
+    if (targetBookmark) {
+      state.currentPage = targetBookmark.page || position.page;
       scroll = 0;
     }
     state.currentPage = Math.max(1, Math.min(book.page_count || 1, state.currentPage));
@@ -309,8 +317,8 @@ async function openBook(id, jumpBookmark = false, readerChromeVisible = true) {
     restoringScroll = true;
     render();
     restoreScroll(scroll);
-    if (jumpBookmark && state.bookmark && !isFid()) {
-      const bmEl = document.querySelector(`.paragraph[data-pid="${state.bookmark}"]`);
+    if (targetBookmark && !isFid()) {
+      const bmEl = document.querySelector(`.paragraph[data-pid="${targetBookmark.paragraph_id}"]`);
       if (bmEl) setTimeout(() => bmEl.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100);
     }
   } catch (e) {
@@ -362,34 +370,53 @@ async function addHighlight(paraId, text) {
     body: JSON.stringify({ paragraph_id: paraId, type: 'highlight', text: text }),
   });
   state.annotations.push(annot);
-  render();
+  repaintParagraph(paraId, new Set([annot.id]));
   return annot;
 }
 
-async function addNote(paraId, text) {
+async function addNote(paraId, text, { highlightId = null, replyTo = null } = {}) {
   const annot = await api(`/books/${state.currentBook.id}/annotations`, {
     method: 'POST',
-    body: JSON.stringify({ paragraph_id: paraId, type: 'note', text: text }),
+    body: JSON.stringify({ paragraph_id: paraId, type: 'note', text, highlight_id: highlightId, reply_to: replyTo }),
   });
   state.annotations.push(annot);
+  repaintParagraph(paraId, new Set([annot.id]));
   renderAnnotPanel();
 }
 
 async function deleteAnnotation(annotId) {
-  await api(`/books/${state.currentBook.id}/annotations/${annotId}`, { method: 'DELETE' });
-  state.annotations = state.annotations.filter(a => a.id !== annotId);
-  render();
+  const removed = state.annotations.find(a => a.id === annotId);
+  const result = await api(`/books/${state.currentBook.id}/annotations/${annotId}`, { method: 'DELETE' });
+  const deleted = new Set(Array.isArray(result.deleted) ? result.deleted : [annotId]);
+  state.annotations = state.annotations.filter(a => !deleted.has(a.id));
+  if (removed?.anchor_mode === 'fidelity') {
+    fidelityMount();
+  } else if (removed?.paragraph_id) {
+    repaintParagraph(removed.paragraph_id, new Set());
+  }
 }
 
-async function toggleBookmark(paraId) {
+async function toggleBookmark(anchor) {
   // fidelity 书签值是 PDF 页码，字段分流，不复用 paragraph_id 装两种语义
-  const body = isFid() ? { pdf_page: paraId } : { paragraph_id: paraId };
+  const body = isFid() ? { pdf_page: anchor } : { paragraph_id: anchor };
   const result = await api(`/books/${state.currentBook.id}/bookmarks`, {
     method: 'POST',
     body: JSON.stringify(body),
   });
-  state.bookmark = result.action === 'set' ? paraId : null;
-  render();
+  state.bookmarks = Array.isArray(result.bookmarks) ? result.bookmarks : state.bookmarks;
+  if (!isFid()) repaintParagraph(anchor, new Set());
+  updateBookmarkControls();
+  if (document.getElementById('bookmarkPanel')?.classList.contains('open')) renderBookmarkPanel();
+  return result;
+}
+
+async function deleteBookmark(bookmarkId) {
+  const removed = state.bookmarks.find(b => b.id === bookmarkId);
+  const result = await api(`/books/${state.currentBook.id}/bookmarks/${encodeURIComponent(bookmarkId)}`, { method: 'DELETE' });
+  state.bookmarks = Array.isArray(result.bookmarks) ? result.bookmarks : state.bookmarks.filter(b => b.id !== bookmarkId);
+  if (removed?.paragraph_id) repaintParagraph(removed.paragraph_id, new Set());
+  updateBookmarkControls();
+  renderBookmarkPanel();
 }
 
 async function deleteBook(id) {
@@ -670,6 +697,8 @@ function openAnnotPanel(paraId, highlightText, annotId) {
   state.panelQuote = null;
   state.panelHighlightText = highlightText || null;
   state.panelAnnotId = annotId || null;
+  state.panelReplyTo = null;
+  state.panelEditId = null;
   renderAnnotPanel();
   requestAnimationFrame(() => {
     document.getElementById('annotPanelBackdrop').classList.add('open');
@@ -685,6 +714,24 @@ function openFidAnnotPanel(annot) {
   state.panelQuote = annot.quote || null;
   state.panelHighlightText = annot.quote || null;
   state.panelAnnotId = annot.type === 'highlight' ? annot.id : (annot.highlight_id || null);
+  state.panelReplyTo = null;
+  state.panelEditId = null;
+  renderAnnotPanel();
+  requestAnimationFrame(() => {
+    document.getElementById('annotPanelBackdrop').classList.add('open');
+    document.getElementById('annotPanel').classList.add('open');
+  });
+}
+
+function openFidPageAnnotPanel() {
+  state.panelOpen = true;
+  state.panelParaId = null;
+  state.panelPdfPage = state.currentPage;
+  state.panelQuote = null;
+  state.panelHighlightText = null;
+  state.panelAnnotId = null;
+  state.panelReplyTo = null;
+  state.panelEditId = null;
   renderAnnotPanel();
   requestAnimationFrame(() => {
     document.getElementById('annotPanelBackdrop').classList.add('open');
@@ -694,6 +741,8 @@ function openFidAnnotPanel(annot) {
 
 function closeAnnotPanel() {
   state.panelOpen = false;
+  state.panelReplyTo = null;
+  state.panelEditId = null;
   document.getElementById('annotPanelBackdrop').classList.remove('open');
   document.getElementById('annotPanel').classList.remove('open');
 }
@@ -729,6 +778,10 @@ function renderNoteWithReplies(note, allNotes, hlText, depth) {
   const delBtn = canDelete
     ? '<button class="annot-panel-item-del" data-id="' + esc(note.id) + '" data-type="note" title="删除" style="position:static;margin-left:auto;flex-shrink:0">&times;</button>'
     : '';
+  const replyBtn = '<button class="annot-panel-item-action" onclick="beginPanelReply(\'' + esc(note.id) + '\')" title="回复">↩</button>';
+  const editBtn = canDelete
+    ? '<button class="annot-panel-item-action" onclick="beginPanelEdit(\'' + esc(note.id) + '\')" title="编辑">编辑</button>'
+    : '';
   const displayText = hlText ? cleanNoteText(note.text || '', hlText) : (note.text || '');
   const replyIcon = depth > 0 ? '<span style="font-size:8px;color:var(--ink4);margin-right:3px">&#8617;</span>' : '';
   const indent = depth > 0 ? 'padding-left:12px;' : '';
@@ -742,6 +795,8 @@ function renderNoteWithReplies(note, allNotes, hlText, depth) {
         ${dateStr ? '<div class="annot-panel-item-date">' + dateStr + '</div>' : ''}
       </div>
       ${bellBtnHtml(note.id, 'position:static;flex-shrink:0;margin-top:2px')}
+      ${replyBtn}
+      ${editBtn}
       ${delBtn}
     </div>`;
 
@@ -817,27 +872,11 @@ function renderAnnotPanel() {
     </div>`;
   }
 
-  // Render standalone notes
-  for (const a of standaloneNotes) {
-    const isKieran = a.author === '克先生';
-    const colorClass = isKieran ? 'amber' : 'jade';
-    const authorName = isKieran ? KIERAN_LABEL : READER_LABEL;
-    const dateStr = a.created_at ? a.created_at.substring(0, 10) : '';
-    const canDelete = !isKieran;
-    const delBtn = canDelete
-      ? '<button class="annot-panel-item-del" data-id="' + esc(a.id) + '" data-type="note" title="删除">×</button>'
-      : '';
-    itemsHtml += `
-    <div class="annot-panel-item">
-      <div class="annot-panel-bar ${colorClass}"></div>
-      <div class="annot-panel-item-body">
-        <div class="annot-panel-item-author ${colorClass}">${authorName}</div>
-        <div class="annot-panel-item-text">${esc(a.text)}</div>
-        ${dateStr ? '<div class="annot-panel-item-date">' + dateStr + '</div>' : ''}
-      </div>
-      ${bellBtnHtml(a.id)}
-      ${delBtn}
-    </div>`;
+  // Standalone paragraph/page notes keep their own reply tree.
+  const standaloneIds = new Set(standaloneNotes.map(a => a.id));
+  for (const note of standaloneNotes.filter(a => !a.reply_to || !standaloneIds.has(a.reply_to))) {
+    const color = note.author === '克先生' ? 'amber' : 'jade';
+    itemsHtml += `<div class="annot-panel-item"><div class="annot-panel-bar ${color}"></div><div class="annot-panel-item-body">${renderNoteWithReplies(note, standaloneNotes, null, 0)}</div></div>`;
   }
 
   if (paraAnnots.length === 0) {
@@ -851,10 +890,41 @@ function renderAnnotPanel() {
     </div>
     ${hlText ? '<div class="annot-panel-quote">' + esc(hlText) + '</div>' : ''}
     <div class="annot-panel-list">${itemsHtml}</div>
+    ${state.panelReplyTo || state.panelEditId ? `<div class="annot-panel-compose-mode">${state.panelEditId ? '编辑批注' : '回复批注'}<button onclick="cancelPanelCompose()">取消</button></div>` : ''}
     <div class="annot-panel-input-row">
-      <input class="annot-panel-input" id="panelNoteInput" placeholder="在页边写一句…" onkeydown="if(event.key==='Enter')submitPanelNote()">
+      <input class="annot-panel-input" id="panelNoteInput" placeholder="${state.panelReplyTo ? '写下回复…' : '在页边写一句…'}" value="${state.panelEditId ? esc(state.annotations.find(a => a.id === state.panelEditId)?.text || '') : ''}" onkeydown="if(event.key==='Enter')submitPanelNote()">
       <button class="annot-panel-send" onclick="submitPanelNote()">Send</button>
     </div>`;
+}
+
+function focusPanelInput() {
+  requestAnimationFrame(() => {
+    const input = document.getElementById('panelNoteInput');
+    input?.focus();
+    input?.setSelectionRange(input.value.length, input.value.length);
+  });
+}
+
+function beginPanelReply(annotId) {
+  state.panelReplyTo = annotId;
+  state.panelEditId = null;
+  renderAnnotPanel();
+  focusPanelInput();
+}
+
+function beginPanelEdit(annotId) {
+  const annot = state.annotations.find(a => a.id === annotId && a.author !== '克先生' && a.type === 'note');
+  if (!annot) return;
+  state.panelEditId = annotId;
+  state.panelReplyTo = null;
+  renderAnnotPanel();
+  focusPanelInput();
+}
+
+function cancelPanelCompose() {
+  state.panelReplyTo = null;
+  state.panelEditId = null;
+  renderAnnotPanel();
 }
 
 async function submitPanelNote() {
@@ -862,10 +932,28 @@ async function submitPanelNote() {
   if (!input || !input.value.trim()) return;
   const text = input.value.trim();
   input.value = '';
+  if (state.panelEditId) {
+    const id = state.panelEditId;
+    const saved = await api(`/books/${state.currentBook.id}/annotations/${id}`, {
+      method: 'PUT', body: JSON.stringify({ text }),
+    });
+    state.annotations = state.annotations.map(a => a.id === id ? saved : a);
+    state.panelEditId = null;
+    if (saved.anchor_mode === 'fidelity') fidelityMount();
+    else repaintParagraph(saved.paragraph_id, new Set());
+    renderAnnotPanel();
+    return;
+  }
+  const replyTo = state.panelReplyTo;
+  const selectedId = String(state.panelAnnotId || '').split(',')[0];
+  const selected = state.annotations.find(a => a.id === selectedId);
+  const parent = state.annotations.find(a => a.id === replyTo);
+  const highlightId = parent?.highlight_id || (selected?.type === 'highlight' ? selected.id : selected?.highlight_id) || null;
+  state.panelReplyTo = null;
   if (state.panelPdfPage != null) {
-    await addFidNote(state.panelPdfPage, state.panelQuote || '', text, state.panelAnnotId);
+    await addFidNote(state.panelPdfPage, state.panelQuote || '', text, highlightId, replyTo);
   } else {
-    await addNote(state.panelParaId, text);
+    await addNote(state.panelParaId, text, { highlightId, replyTo });
   }
 }
 
@@ -1125,14 +1213,14 @@ function backToReader() {
 }
 
 // ===== IMMERSIVE READER CHROME =====
-const READER_CHROME_MOTION_MS = 230;
 const READER_TAP_MAX_MS = 480;
 const READER_TAP_MOVE_PX = 10;
 const READER_TAP_EXCLUDE = [
   'a', 'button', 'input', 'textarea', 'select', 'label', '[contenteditable="true"]',
   '.reader-topbar', '.reader-bottombar', '.page-nav', '.bookmark-ribbon',
   '.sel-toolbar', '.annot-panel', '.annot-panel-backdrop', '.search-panel',
-  '.fontsize-panel', '.toc-panel', '.dialog-overlay', '.margin-note',
+  '.fontsize-panel', '.toc-panel', '.dialog-overlay', '.margin-note', '.para-id',
+  '.bookmark-panel', '.bookmark-panel-backdrop',
   'mark.hl', '.vocab-underline', '.fid-zoom', '.textLayer .highlight',
 ].join(',');
 
@@ -1146,59 +1234,19 @@ function applyReaderChromeState() {
   document.body.classList.toggle('reader-chrome-hidden', hidden);
 }
 
-function captureReaderAnchor() {
-  const x = Math.round(window.innerWidth / 2);
-  const y = Math.round(window.innerHeight / 2);
-  const fromPoint = document.elementsFromPoint?.(x, y) || [];
-  let el = fromPoint.find(node => node.matches?.('.paragraph, #fidWrap'));
-  if (!el) {
-    // The viewport centre often falls in the paragraph gap. Anchor the nearest
-    // visible paragraph so collapsing the chrome does not move the current line.
-    el = [...document.querySelectorAll('.paragraph')]
-      .map(node => ({ node, rect: node.getBoundingClientRect() }))
-      .filter(({ rect }) => rect.bottom > 0 && rect.top < window.innerHeight)
-      .sort((a, b) => {
-        const distance = rect => rect.top <= y && rect.bottom >= y
-          ? 0
-          : Math.min(Math.abs(rect.top - y), Math.abs(rect.bottom - y));
-        return distance(a.rect) - distance(b.rect);
-      })[0]?.node;
-  }
-  if (!el) el = document.querySelector('.paragraph, #fidWrap, .page-nav');
-  return el ? { el, top: el.getBoundingClientRect().top } : null;
-}
-
-function holdReaderAnchor(anchor) {
-  if (!anchor?.el?.isConnected) return;
-  const startedAt = performance.now();
-  const keep = now => {
-    if (state.view !== 'reading' || !anchor.el.isConnected) return;
-    const delta = anchor.el.getBoundingClientRect().top - anchor.top;
-    if (Math.abs(delta) > 0.25) window.scrollBy(0, delta);
-    if (now - startedAt < READER_CHROME_MOTION_MS + 34) {
-      requestAnimationFrame(keep);
-    } else {
-      saveScroll();
-    }
-  };
-  requestAnimationFrame(keep);
-}
-
 function setReaderChromeVisible(visible) {
   if (state.view !== 'reading') return;
   const next = !!visible;
   if (state.readerChromeVisible === next) return;
-  const anchor = captureReaderAnchor();
   state.readerChromeVisible = next;
   applyReaderChromeState();
   rememberView();
-  holdReaderAnchor(anchor);
 }
 
 function readerOverlayIsOpen() {
   if (state.panelOpen) return true;
   return !!document.querySelector(
-    '.annot-panel.open, .search-panel.visible, .fontsize-panel.visible, .toc-panel.visible, .dialog-overlay, .sel-toolbar.visible'
+    '.annot-panel.open, .bookmark-panel.open, .search-panel.visible, .fontsize-panel.visible, .toc-panel.visible, .dialog-overlay, .sel-toolbar.visible'
   );
 }
 
@@ -1357,6 +1405,7 @@ function render() {
   // Hide font panel on view change
   if (state.view !== 'reading') {
     hideFontsizePanel();
+    closeBookmarkPanel();
   }
 
   bindEvents();
@@ -1454,6 +1503,7 @@ function renderDetail() {
   if (totalPages > 0) metaParts.push(`${totalPages} 页`);
   if (!isFidBook && b.paragraph_count > 0) metaParts.push(`${b.paragraph_count} ¶`);   // fidelity 无段落语义
   if (state.detailAnnotations.length > 0) metaParts.push(`${state.detailAnnotations.length} 条批注`);
+  if (b.bookmark_count > 0) metaParts.push(`${b.bookmark_count} 枚书签`);
 
   return `
   <div class="folio fade-in">
@@ -1483,7 +1533,6 @@ function renderDetail() {
       ${SVG.arrowRight}
     </button>
 
-    ${b.has_bookmark ? `<button class="nav-btn subtle" style="margin:0 0 12px" onclick="openBook('${b.id}', true)">${SVG.bookmark} 跳至书签</button>` : ''}
     <div class="progress-card">
       <div class="progress-header">
         <span class="progress-title">共读进度</span>
@@ -1662,7 +1711,10 @@ function renderReading() {
       <button class="nav-back" onclick="backFromReader()">${SVG.chevronLeft} 返回</button>
     </div>
     <div class="reader-topbar-title">${esc(b.title)}</div>
-    <div class="reader-topbar-right"><button class="nav-btn subtle" onclick="openSearch()" title="全文检索" aria-label="全文检索" style="font-size:14px">⚲</button></div>
+    <div class="reader-topbar-right reader-topbar-actions">
+      <button class="nav-btn subtle" onclick="openBookmarkPanel()" title="书签列表" aria-label="书签列表">${SVG.bookmark}<span class="topbar-count">${state.bookmarks.length || ''}</span></button>
+      <button class="nav-btn subtle" onclick="openSearch()" title="全文检索" aria-label="全文检索" style="font-size:14px">⚲</button>
+    </div>
   </div>
   <div class="reader-progress"><div class="reader-progress-fill" style="width:${pct}%"></div></div>
   <div class="folio reader-folio fade-in">
@@ -1699,7 +1751,7 @@ function renderReading() {
         ${SVG.fontsize}
         <span class="bottombar-btn-label">Aa</span>
       </button>
-      <button class="bottombar-btn ${isBookmarked ? 'active' : ''}" onclick="toggleCurrentPageBookmark()" title="书签">
+      <button class="bottombar-btn ${isBookmarked ? 'active' : ''}" id="currentBookmarkBtn" onclick="toggleCurrentPageBookmark()" title="书签">
         ${isBookmarked ? SVG.bookmarkFill : SVG.bookmark}
         <span class="bottombar-btn-label">书签</span>
       </button>
@@ -1717,7 +1769,10 @@ function renderReadingFidelity(b, pct) {
       <button class="nav-back" onclick="backFromReader()">${SVG.chevronLeft} 返回</button>
     </div>
     <div class="reader-topbar-title">${esc(b.title)}</div>
-    <div class="reader-topbar-right"><button class="nav-btn subtle" onclick="openSearch()" title="全文检索" aria-label="全文检索" style="font-size:14px">⚲</button></div>
+    <div class="reader-topbar-right reader-topbar-actions">
+      <button class="nav-btn subtle" onclick="openBookmarkPanel()" title="书签列表" aria-label="书签列表">${SVG.bookmark}<span class="topbar-count">${state.bookmarks.length || ''}</span></button>
+      <button class="nav-btn subtle" onclick="openSearch()" title="全文检索" aria-label="全文检索" style="font-size:14px">⚲</button>
+    </div>
   </div>
   <div class="reader-progress"><div class="reader-progress-fill" style="width:${pct}%"></div></div>
   <div class="folio reader-folio fid-folio fade-in">
@@ -1750,6 +1805,10 @@ function renderReadingFidelity(b, pct) {
       <input type="range" class="page-slider" min="1" max="${state.totalPages}" value="${state.currentPage}" oninput="this.previousElementSibling.textContent='p.'+this.value+' / ${state.totalPages}'" onchange="goPage(parseInt(this.value))">
     </div>
     <div class="reader-bottombar-icons">
+      <button class="bottombar-btn" onclick="openFidPageAnnotPanel()" title="整页批注">
+        ${SVG.note}
+        <span class="bottombar-btn-label">页批注</span>
+      </button>
       <button class="bottombar-btn" onclick="showAnnotations()" title="批注">
         ${SVG.annotations}
         <span class="bottombar-btn-label">批注</span>
@@ -1762,7 +1821,7 @@ function renderReadingFidelity(b, pct) {
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1"><path d="M13 9.5A5.5 5.5 0 0 1 6.5 3 5.5 5.5 0 1 0 13 9.5z"/></svg>
         <span class="bottombar-btn-label">夜间</span>
       </button>
-      <button class="bottombar-btn ${isBookmarked ? 'active' : ''}" onclick="toggleCurrentPageBookmark()" title="书签">
+      <button class="bottombar-btn ${isBookmarked ? 'active' : ''}" id="currentBookmarkBtn" onclick="toggleCurrentPageBookmark()" title="书签">
         ${isBookmarked ? SVG.bookmarkFill : SVG.bookmark}
         <span class="bottombar-btn-label">书签</span>
       </button>
@@ -1770,28 +1829,104 @@ function renderReadingFidelity(b, pct) {
   </div>`;
 }
 
+function currentBookmarkAnchor() {
+  if (isFid()) return state.currentPage;
+  const paragraphs = [...document.querySelectorAll('.paragraph[data-pid]')];
+  if (!paragraphs.length) return state.paragraphs?.[state.paragraphs.length - 1]?.id || null;
+  const y = window.innerHeight * 0.5;
+  const visible = paragraphs
+    .map(el => ({ el, rect: el.getBoundingClientRect() }))
+    .filter(({ rect }) => rect.bottom > 0 && rect.top < window.innerHeight);
+  const nearest = visible.sort((a, b) => {
+    const distance = rect => rect.top <= y && rect.bottom >= y
+      ? 0
+      : Math.min(Math.abs(rect.top - y), Math.abs(rect.bottom - y));
+    return distance(a.rect) - distance(b.rect);
+  })[0]?.el;
+  return nearest ? Number(nearest.dataset.pid) : state.paragraphs?.[state.paragraphs.length - 1]?.id || null;
+}
+
 function isCurrentPageBookmarked() {
-  if (!state.bookmark) return false;
-  if (isFid()) return state.bookmark === state.currentPage;
-  if (!state.paragraphs || state.paragraphs.length === 0) return false;
-  return state.paragraphs.some(p => p.id === state.bookmark);
+  const anchor = currentBookmarkAnchor();
+  if (anchor == null) return false;
+  return state.bookmarks.some(b => isFid() ? b.pdf_page === anchor : b.paragraph_id === anchor);
+}
+
+function updateBookmarkControls() {
+  const button = document.getElementById('currentBookmarkBtn');
+  const active = isCurrentPageBookmarked();
+  if (button) {
+    button.classList.toggle('active', active);
+    button.innerHTML = `${active ? SVG.bookmarkFill : SVG.bookmark}<span class="bottombar-btn-label">书签</span>`;
+  }
+  const ribbon = document.getElementById('bookmarkRibbon');
+  if (ribbon) ribbon.classList.toggle('visible', state.view === 'reading' && active);
+  document.querySelectorAll('.topbar-count').forEach(el => { el.textContent = state.bookmarks.length || ''; });
 }
 
 async function toggleCurrentPageBookmark() {
-  if (isFid()) {
-    // fidelity：书签夹当前 PDF 页；backend toggle 同值取下、异值覆盖，一次请求完成移动
-    await toggleBookmark(state.currentPage);
-    return;
-  }
-  if (!state.paragraphs || state.paragraphs.length === 0) return;
-  // Find the last visible paragraph (furthest reading position)
-  const lastPid = state.paragraphs[state.paragraphs.length - 1].id;
-  if (state.bookmark === lastPid) {
-    await toggleBookmark(lastPid);
-  } else {
-    // If bookmarked elsewhere, move the bookmark
-    if (state.bookmark) await toggleBookmark(state.bookmark);
-    await toggleBookmark(lastPid);
+  const anchor = currentBookmarkAnchor();
+  if (anchor != null) await toggleBookmark(anchor);
+}
+
+function bookmarkTimeLabel(iso) {
+  if (!iso) return '时间未知';
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return '时间未知';
+  return new Intl.DateTimeFormat('zh-CN', {
+    month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(date);
+}
+
+function renderBookmarkPanel() {
+  const container = document.getElementById('bookmarkPanelContent');
+  if (!container) return;
+  const items = [...state.bookmarks].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  const list = items.length ? items.map(bookmark => {
+    const label = bookmark.anchor_mode === 'fidelity' ? `p.${bookmark.pdf_page}` : `¶${bookmark.paragraph_id}`;
+    const page = bookmark.page && label !== `p.${bookmark.page}` ? `P.${bookmark.page}` : '';
+    return `<div class="bookmark-item" data-bid="${esc(bookmark.id)}">
+      <button class="bookmark-item-jump" onclick="jumpToBookmark('${esc(bookmark.id)}')">
+        <span class="bookmark-item-mark">${SVG.bookmarkFill}</span>
+        <span class="bookmark-item-copy">
+          <span class="bookmark-item-meta">${label}${page ? ` · ${page}` : ''} · ${bookmarkTimeLabel(bookmark.created_at)}</span>
+          <span class="bookmark-item-text">${esc(bookmark.snippet || '附近正文不可用')}</span>
+        </span>
+      </button>
+      <button class="bookmark-item-delete" onclick="event.stopPropagation();deleteBookmark('${esc(bookmark.id)}')" title="删除书签" aria-label="删除书签">×</button>
+    </div>`;
+  }).join('') : '<div class="bookmark-panel-empty">还没有夹入书签</div>';
+  container.innerHTML = `<div class="bookmark-panel-header">
+      <div><div class="bookmark-panel-kicker">BOOKMARKS</div><div class="bookmark-panel-title">书签夹 <span>${items.length}</span></div></div>
+      <button class="bookmark-panel-close" onclick="closeBookmarkPanel()" aria-label="关闭书签列表">${SVG.x}</button>
+    </div><div class="bookmark-panel-list">${list}</div>`;
+}
+
+function openBookmarkPanel() {
+  renderBookmarkPanel();
+  document.getElementById('bookmarkPanelBackdrop')?.classList.add('open');
+  document.getElementById('bookmarkPanel')?.classList.add('open');
+}
+
+function closeBookmarkPanel() {
+  document.getElementById('bookmarkPanelBackdrop')?.classList.remove('open');
+  document.getElementById('bookmarkPanel')?.classList.remove('open');
+}
+
+async function jumpToBookmark(bookmarkId) {
+  const bookmark = state.bookmarks.find(b => b.id === bookmarkId);
+  if (!bookmark) return;
+  closeBookmarkPanel();
+  const page = bookmark.page || (bookmark.anchor_mode === 'fidelity' ? bookmark.pdf_page : state.currentPage);
+  if (page !== state.currentPage) await goPage(page);
+  if (bookmark.anchor_mode !== 'fidelity') {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const target = document.querySelector(`.paragraph[data-pid="${bookmark.paragraph_id}"]`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'auto', block: 'center' });
+        saveScroll();
+      }
+    }));
   }
 }
 
@@ -1841,7 +1976,7 @@ function renderMarginNotes(pid) {
 function renderParagraph(p) {
   {
     const pid = p.id;
-    const isBookmarked = state.bookmark === pid;
+    const isBookmarked = state.bookmarks.some(b => b.anchor_mode !== 'fidelity' && b.paragraph_id === pid);
 
     // Get highlights for this paragraph
     const paraHighlights = state.annotations.filter(
@@ -1850,6 +1985,12 @@ function renderParagraph(p) {
 
     // Determine annotation color bar class
     const paraAnnots = state.annotations.filter(a => a.paragraph_id === pid);
+    const paraNotes = paraAnnots.filter(a => a.type === 'note');
+    const noteAuthors = paraNotes.length
+      ? (paraNotes.some(a => a.author === '克先生') && paraNotes.some(a => a.author !== '克先生')
+          ? 'notes-both'
+          : paraNotes.some(a => a.author === '克先生') ? 'notes-kieran' : 'notes-reader')
+      : '';
     let annotClass = '';
     if (paraAnnots.length > 0) {
       const hasYinyin = paraAnnots.some(a => a.author !== '克先生');
@@ -1874,7 +2015,9 @@ function renderParagraph(p) {
 
     return `
     <div class="${classes.join(' ')}" data-pid="${pid}">
-      <span class="para-id">¶${pid}</span>
+      <button type="button" class="para-id ${noteAuthors}" onclick="openAnnotPanel(${pid}, null, null)" aria-label="打开第 ${pid} 段批注">
+        <span>¶${pid}</span>${paraNotes.length ? `<em>${paraNotes.length}</em>` : ''}
+      </button>
       <div class="para-text">${textHtml}</div>
       ${renderMarginNotes(pid)}
     </div>`;
@@ -1886,7 +2029,7 @@ function renderParagraph(p) {
 // 不整页 render()：不打断选区、不跳滚动、不关面板。fidelity 页由 pdf.js 画，这轮不碰。
 const LIVE_MARGIN_MS = 3000;
 let liveMarginBusy = false;
-function annotKey(a) { return `${a.id}:${a.type}:${a.author}:${(a.text || '').length}:${a.reply_to || ''}`; }
+function annotKey(a) { return `${a.id}:${a.type}:${a.author}:${a.text || ''}:${a.reply_to || ''}:${a.updated_at || ''}`; }
 
 function repaintParagraph(pid, newIds) {
   const el = document.querySelector(`.paragraph[data-pid="${pid}"]`);
@@ -1930,7 +2073,11 @@ async function liveMarginTick() {
     const newIds = new Set(added.map(a => a.id));
     for (const pid of touched) repaintParagraph(pid, newIds);
     const panel = document.getElementById('annotPanel');
-    if (panel && panel.classList.contains('open') && state.panelParaId && touched.has(state.panelParaId)) renderAnnotPanel();
+    const noteInput = document.getElementById('panelNoteInput');
+    const replyInput = panel?.querySelector('.reply-input:focus');
+    const panelIsBeingEdited = !!(noteInput && document.activeElement === noteInput) || !!replyInput;
+    if (panel && panel.classList.contains('open') && state.panelParaId &&
+        touched.has(state.panelParaId) && !panelIsBeingEdited) renderAnnotPanel();
   } catch (_) {
     // 会场网抖一下就算了，下一拍再来
   } finally {

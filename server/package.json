@@ -10,6 +10,7 @@
     "zod": "^4.3.6"
   },
   "scripts": {
-    "dev": "DATA_DIR=../data UPLOAD_DIR=../uploads node server.mjs"
+    "dev": "DATA_DIR=../data UPLOAD_DIR=../uploads node server.mjs",
+    "test": "node test-events.mjs && node test-reader-features.mjs"
   }
 }

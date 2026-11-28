@@ -1005,6 +1005,28 @@ mark.hl-both:hover {
 .annot-panel-item-bell svg { width: 13px; height: 13px; display: block; }
 .annot-panel-item-bell:hover { opacity: 1; color: var(--accent); }
 .annot-panel-item-bell.rung { opacity: 1; color: var(--accent); animation: bell-swing 0.5s ease; }
+.annot-panel-item-action {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--ink4);
+  font: 9px var(--font-ui);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.annot-panel-item-action:hover, .annot-panel-item-action:focus-visible { color: var(--jade); outline: none; }
+.annot-panel-compose-mode {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 22px 0;
+  color: var(--ink3);
+  font: 9px var(--font-ui);
+  letter-spacing: .08em;
+}
+.annot-panel-compose-mode button { border: 0; background: transparent; color: var(--ink3); font: inherit; cursor: pointer; }
 @keyframes bell-swing { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(14deg); } 55% { transform: rotate(-10deg); } 80% { transform: rotate(5deg); } }
 .annot-panel-empty {
   font-family: var(--font-mono);
@@ -2762,50 +2784,42 @@ body, button, input, textarea, select { font-family: var(--font-song); }
 .detail-title-edit svg { width: 17px; height: 17px; }
 .detail-title-edit:hover, .detail-title-edit:focus-visible { color: var(--ink1); background: var(--jade-soft); }
 
-/* Immersive reader chrome. The class changes without rebuilding the book page. */
-body[data-view="reading"] {
-  --reader-topbar-flow: calc(55px + env(safe-area-inset-top, 0px));
-}
-.reader-topbar {
-  transition:
-    opacity 210ms var(--ease),
-    transform 230ms var(--ease),
-    margin-bottom 230ms var(--ease),
-    background 230ms var(--ease),
-    border-color 230ms var(--ease),
-    box-shadow 230ms var(--ease);
-  will-change: transform, opacity, margin-bottom;
-}
-.reader-progress {
-  overflow: hidden;
-  transition: height 210ms var(--ease), opacity 180ms var(--ease);
-}
-.reader-bottombar {
-  transition:
-    opacity 200ms var(--ease),
-    transform 230ms var(--ease),
-    background 230ms var(--ease),
-    box-shadow 230ms var(--ease);
+/* Immersive reader chrome: fixed overlays never change the book's geometry. */
+body[data-view="reading"] .reader-topbar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 40;
+  transition: opacity 200ms var(--ease), transform 200ms var(--ease);
   will-change: transform, opacity;
+  overflow-anchor: none;
 }
-.bookmark-ribbon {
-  transition: opacity 180ms var(--ease), transform 230ms var(--ease);
+body[data-view="reading"] .reader-progress {
+  position: fixed;
+  left: 0;
+  right: 0;
+  z-index: 39;
+  transition: opacity 180ms var(--ease), transform 200ms var(--ease);
+  will-change: transform, opacity;
+  overflow-anchor: none;
 }
-.reader-folio {
-  transition: margin-top 230ms var(--ease), margin-bottom 230ms var(--ease);
+body[data-view="reading"] .reader-bottombar {
+  transition: opacity 200ms var(--ease), transform 200ms var(--ease);
+  will-change: transform, opacity;
+  overflow-anchor: none;
 }
-
+body[data-view="reading"] .bookmark-ribbon {
+  transition: opacity 180ms var(--ease), transform 200ms var(--ease);
+  will-change: transform, opacity;
+  overflow-anchor: none;
+}
 body[data-view="reading"].reader-chrome-hidden .reader-topbar {
-  margin-bottom: calc(-1 * var(--reader-topbar-flow));
   opacity: 0;
   transform: translateY(calc(-100% - env(safe-area-inset-top, 0px)));
-  border-color: transparent;
-  box-shadow: none;
   pointer-events: none;
 }
 body[data-view="reading"].reader-chrome-hidden .reader-progress {
-  height: 0;
   opacity: 0;
+  transform: translateY(-12px);
   pointer-events: none;
 }
 body[data-view="reading"].reader-chrome-hidden .reader-bottombar {
@@ -2818,16 +2832,120 @@ body[data-view="reading"].reader-chrome-hidden .bookmark-ribbon {
   transform: translateY(-18px);
   pointer-events: none;
 }
-body[data-view="reading"].reader-chrome-hidden .reader-folio {
-  margin-top: 8px;
-  margin-bottom: max(18px, env(safe-area-inset-bottom, 0px));
+
+/* Paragraph-side annotation entry and bookmark marker. */
+.para-id {
+  position: absolute;
+  left: -20px;
+  top: 1px;
+  width: 38px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding-top: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ink4);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: 6px;
+  letter-spacing: .03em;
+  opacity: .58;
+  cursor: pointer;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
+.para-id:hover, .para-id:focus-visible { opacity: 1; color: var(--ink2); outline: none; }
+.para-id.notes-reader { color: var(--jade); opacity: .9; }
+.para-id.notes-kieran { color: var(--accent); opacity: .9; }
+.para-id.notes-both { color: var(--ink2); opacity: 1; }
+.para-id em {
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 7px;
+  font-style: normal;
+  line-height: 1;
+}
+.paragraph.bookmarked .para-id::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 8px;
+  width: 3px;
+  height: 13px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+.reader-topbar-actions { display: flex; align-items: center; gap: 8px; }
+.reader-topbar-actions .nav-btn { position: relative; min-width: 32px; min-height: 40px; display: inline-grid; place-items: center; }
+.reader-topbar-actions svg { width: 15px; height: 15px; }
+.topbar-count { position: absolute; top: 3px; right: -1px; min-width: 13px; font: 7px/13px var(--font-ui); color: var(--surface); background: var(--accent); border-radius: 999px; text-align: center; }
+
+/* Bookmark list uses the same paper-sheet language as annotations. */
+.bookmark-panel-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 92;
+  background: rgba(48,51,45,.24);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms var(--ease);
+}
+.bookmark-panel-backdrop.open { opacity: 1; pointer-events: auto; }
+.bookmark-panel {
+  position: fixed;
+  z-index: 93;
+  left: 50%;
+  bottom: 0;
+  width: min(620px, 100%);
+  max-height: min(78svh, 760px);
+  overflow-y: auto;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background-color: var(--surface);
+  background-image: linear-gradient(rgba(248,244,234,.9), rgba(248,244,234,.9)), url('assets/paper-fiber.webp');
+  background-size: auto, 420px;
+  box-shadow: 0 -12px 38px rgba(45,41,34,.18);
+  opacity: 0;
+  transform: translate(-50%, 105%);
+  pointer-events: none;
+  transition: opacity 180ms var(--ease), transform 200ms var(--ease);
+}
+.bookmark-panel.open { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.night-mode .bookmark-panel { background-image: linear-gradient(rgba(41,42,36,.94), rgba(41,42,36,.94)), url('assets/paper-fiber.webp'); }
+.bookmark-panel-handle { width: 32px; height: 4px; margin: 10px auto 0; border-radius: 2px; background: var(--surface3); }
+.bookmark-panel-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 22px 14px; border-bottom: 1px solid var(--border-soft); }
+.bookmark-panel-kicker { font: 8px/1.2 var(--font-ui); letter-spacing: .15em; color: var(--ink4); }
+.bookmark-panel-title { margin-top: 3px; font: 23px/1.2 var(--font-display); color: var(--ink1); }
+.bookmark-panel-title span { font-size: 12px; color: var(--ink3); }
+.bookmark-panel-close, .bookmark-item-delete { border: 0; background: transparent; color: var(--ink3); cursor: pointer; }
+.bookmark-panel-close { width: 40px; height: 40px; display: grid; place-items: center; }
+.bookmark-panel-close svg { width: 16px; height: 16px; }
+.bookmark-panel-list { padding: 4px 22px 18px; }
+.bookmark-item { display: grid; grid-template-columns: minmax(0,1fr) 40px; align-items: stretch; border-bottom: 1px solid var(--border-soft); }
+.bookmark-item-jump { min-width: 0; display: flex; gap: 11px; align-items: flex-start; padding: 15px 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.bookmark-item-mark { flex: 0 0 18px; color: var(--accent); }
+.bookmark-item-mark svg { width: 16px; height: 20px; }
+.bookmark-item-copy { min-width: 0; display: block; }
+.bookmark-item-meta { display: block; font: 8px/1.4 var(--font-ui); letter-spacing: .07em; color: var(--ink3); }
+.bookmark-item-text { display: -webkit-box; margin-top: 5px; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font: 13px/1.7 var(--font-reading); color: var(--ink1); }
+.bookmark-item-delete { min-height: 48px; font-size: 18px; }
+.bookmark-panel-empty { padding: 46px 0 52px; text-align: center; font: 13px/1.7 var(--font-reading); color: var(--ink4); }
 
 @media (max-width: 600px) {
-  body[data-view="reading"] { --reader-topbar-flow: calc(52px + env(safe-area-inset-top, 0px)); }
-  body[data-view="reading"].reader-chrome-hidden .reader-folio {
-    min-height: 100svh;
-    margin-top: 0;
-    margin-bottom: max(12px, env(safe-area-inset-bottom, 0px));
-  }
+  body[data-view="reading"] .reader-folio { padding-top: 66px; }
+  .para-id { left: -18px; width: 36px; min-height: 44px; }
+  .bookmark-panel { max-height: 84svh; }
+  .bookmark-panel-header, .bookmark-panel-list { padding-inline: 16px; }
 }

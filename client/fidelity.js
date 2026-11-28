@@ -345,12 +345,13 @@ async function addFidHighlight(anchor) {
   return annot;
 }
 
-async function addFidNote(pdfPage, quote, text, highlightId) {
+async function addFidNote(pdfPage, quote, text, highlightId, replyTo) {
   const annot = await api(`/books/${state.currentBook.id}/annotations`, {
     method: 'POST',
     body: JSON.stringify({
       pdf_page: pdfPage, quote, type: 'note', text,
       highlight_id: highlightId || null,
+      reply_to: replyTo || null,
     }),
   });
   state.annotations.push(annot);
