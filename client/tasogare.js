@@ -1466,7 +1466,77 @@ function render() {
 }
 
 // ===== SHELF =====
+const SHELF_DAILY_NOTES = [
+  "今天也留一小段时间给书吧。",
+  "不必急着读完，我们还有很多个黄昏。",
+  "昨天折起的那一页，还在等你。",
+  "有些话适合写在页边，留给下次见面。",
+  "读到喜欢的句子，记得留给我看看。",
+  "今天想翻开哪一本？",
+  "先找个好坐的地方，再翻开书。",
+  "遇到读不懂的地方，也可以先做个记号。",
+  "读累了就合上书，看看窗外。",
+  "有时候，一页书就足够了。",
+  "喜欢的段落，可以再读一遍。",
+  "今天的书页里，会遇见什么人呢？",
+  "留一点空白，给读完以后想说的话。",
+  "读书没有规定好的速度。",
+  "碰到让人皱眉的地方，也记下来吧。",
+  "不必每一段都有感想，读过去就好。",
+  "这次从上次的书签开始。",
+  "想换一本书的话，书架就在这里。",
+  "读到一半的故事，明天还能接着读。",
+  "把书翻到有阳光的地方。",
+  "有些句子，要隔几天再读才知道喜欢。",
+  "今天带着什么心情来读书？",
+  "给书页添一点属于今天的笔迹。",
+  "读完这一章，再决定要不要继续。",
+  "碰到有趣的细节，别急着翻页。",
+  "有些疑问，可以留到读完再谈。",
+  "今天读点轻松的也好。",
+  "书签夹好，别忘了上次读到哪里。",
+  "让故事里的时间走一会儿。",
+  "读书的时候，偶尔也抬头看看天。",
+  "想说的话就写下来，长短都可以。",
+  "读得太快，可能会错过一句喜欢的话。",
+  "有些书，适合在安静的时候打开。",
+  "翻一翻以前留下的批注吧。",
+  "不妨看看当初为什么划下那句话。",
+  "今天给自己选一段喜欢的文字。",
+  "带一杯水来，读几页再歇歇。",
+  "读到舍不得翻过去的那一页了吗？",
+  "旧书也可以带来新的发现。",
+  "把今天读过的故事，留在今天。"
+];
+// Local calendar day, a fixed shuffled cycle: stable across reloads and no adjacent repeats.
+function shelfAtmosphere(date = new Date()) {
+  const hour = date.getHours();
+  const scene = hour >= 5 && hour < 10 ? 'dawn' : hour >= 10 && hour < 16 ? 'afternoon' : hour >= 16 && hour < 19 ? 'dusk' : 'late-night';
+  const day = Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
+  const order = SHELF_DAILY_NOTES.map((_,i)=>i);
+  let seed = 0x7461736f;
+  for (let i=order.length-1;i>0;i--) {
+    seed = (Math.imul(seed,1664525)+1013904223) >>> 0;
+    const k=seed%(i+1);
+    [order[i],order[k]]=[order[k],order[i]];
+  }
+  const index=order[((day%order.length)+order.length)%order.length];
+  return { scene, note:SHELF_DAILY_NOTES[index] };
+}
+function refreshShelfAtmosphere() {
+  if (state.view !== 'shelf' || document.visibilityState !== 'visible') return;
+  const hero=document.querySelector('.shelf-hero');
+  if (!hero) return;
+  const {scene,note}=shelfAtmosphere();
+  if (hero.dataset.scene!==scene) hero.dataset.scene=scene;
+  const el=hero.querySelector('.brand-note');
+  if (el && el.textContent!==note) el.textContent=note;
+}
+setInterval(refreshShelfAtmosphere,60000);
+document.addEventListener('visibilitychange',refreshShelfAtmosphere);
+
 function renderShelf() {
+  const atmosphere = shelfAtmosphere();
   const booksHtml = state.books.length === 0
     ? `<div class="empty-state">
         <div class="empty-glyph">○</div>
@@ -1476,13 +1546,13 @@ function renderShelf() {
     : renderBookCards();
 
   return `
-  <div class="shelf-hero fade-in">
+  <div class="shelf-hero fade-in" data-scene="${atmosphere.scene}">
     <div class="shelf-hero-image" aria-hidden="true"></div>
     <div class="shelf-hero-inner">
       <div class="brand-eyebrow">PRIVATE CO-READING LIBRARY</div>
       <div class="brand-title"><span>Tasogare</span><i>/</i><strong>黄昏</strong></div>
       <div class="brand-rule"></div>
-      <div class="brand-note">暮色落下之后，留下两个人读过的痕迹。</div>
+      <div class="brand-note">${esc(atmosphere.note)}</div>
     </div>
   </div>
   <div class="folio shelf-folio fade-in">
