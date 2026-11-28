@@ -3311,3 +3311,51 @@ body[data-reader-layout="screen"] .reader-screen-turns { display: none; }
   }
   body[data-reader-layout="screen"] .paragraph .para-id { left: -20px; width: 38px; }
 }
+
+/* Collapsed annotations: one stable gutter, no inline note cards or colored
+   paragraph borders. Paragraph numbers remain clickable for writing notes. */
+.reader-flow .margin-notes { display: none; }
+.reader-flow .paragraph {
+  border-left: 0;
+  border-image: none;
+  padding-left: 28px;
+}
+.reader-flow .paragraph::before,
+.reader-flow .paragraph.bookmarked .para-id::after { content: none; }
+.reader-flow .paragraph .para-id {
+  left: -12px;
+  top: 1px;
+  width: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px 0 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  white-space: nowrap;
+  overflow: visible;
+  font-family: var(--font-mono);
+  font-size: 7px;
+  line-height: 1.15;
+  letter-spacing: 0;
+  color: var(--ink4);
+  opacity: .75;
+}
+.reader-flow .paragraph .para-id span { display: block; flex: none; white-space: nowrap; }
+.reader-flow .paragraph .para-id.notes-reader { color: var(--jade); opacity: 1; }
+.reader-flow .paragraph .para-id.notes-kieran { color: var(--accent); opacity: 1; }
+.reader-flow .paragraph .para-id.notes-both { color: var(--ink2); opacity: 1; }
+.reader-flow .paragraph .para-id em { font-size: 7px; min-width: 12px; height: 12px; padding: 0 2px; flex: none; }
+.reader-flow .para-highlight-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: none; }
+.reader-flow .para-bookmark-icon { width: 10px; height: 10px; display: inline-flex; color: var(--accent); flex: none; }
+.reader-flow .para-bookmark-icon svg { width: 100%; height: 100%; }
+.reader-flow .para-id.annotation-arrived { animation: collapsed-note-arrive 650ms var(--ease); }
+@keyframes collapsed-note-arrive { from { opacity: .15; } to { opacity: 1; } }
+@media (max-width: 600px) {
+  body[data-view="reading"] .reader-flow .paragraph { padding-left: 24px; }
+  body[data-view="reading"] .reader-flow .paragraph .para-id { left: -14px; width: 34px; min-width: 34px; }
+}
+.night-mode .reader-flow .paragraph .para-id:not(.notes-reader):not(.notes-kieran):not(.notes-both) { color: var(--ink4); opacity: .8; }

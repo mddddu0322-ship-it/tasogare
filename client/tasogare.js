@@ -893,7 +893,7 @@ function renderAnnotPanel() {
   const paraAnnots = fidPage != null
     ? state.annotations.filter(a => a.anchor_mode === 'fidelity' && a.pdf_page === fidPage &&
         (!state.panelQuote || a.quote === state.panelQuote))
-    : state.annotations.filter(a => a.paragraph_id === paraId);
+    : paragraphReadingAnnotations({id: paraId});
   const highlights = paraAnnots.filter(a => a.type === 'highlight');
   const notes = paraAnnots.filter(a => a.type === 'note');
 
@@ -2122,79 +2122,44 @@ function renderParagraphs() {
 }
 
 // 页边的字：这一段下面（宽屏时在右侧页边）直接长出两个人的批注，不用点开面板才看得见。
-function renderMarginNotes(pid) {
-  const annots = state.annotations || [];
-  const notes = annots.filter(a => a.paragraph_id === pid && a.type === 'note' && (a.text || '').trim());
-  if (notes.length === 0) return '';
-  const byId = new Map(annots.map(a => [a.id, a]));
-  const sorted = [...notes].sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
-  const renderOne = (n, depth) => {
-    const isKieran = n.author === '克先生';
-    const hl = n.highlight_id ? byId.get(n.highlight_id) : null;
-    const text = hl && hl.text ? cleanNoteText(n.text, hl.text) : n.text;
-    const replies = sorted.filter(r => r.reply_to === n.id);
-    return `<div class="margin-note ${isKieran ? 'kieran' : 'jade'}${depth ? ' reply' : ''}" data-aid="${esc(n.id)}" onclick="openAnnotPanel(${pid}, null, '${esc(n.id)}')">` +
-      `<span class="margin-note-author">${isKieran ? KIERAN_LABEL : READER_LABEL}</span>` +
-      `<span class="margin-note-text">${esc(text)}</span></div>` +
-      replies.map(r => renderOne(r, depth + 1)).join('');
-  };
-  const roots = sorted.filter(n => !n.reply_to || !byId.has(n.reply_to));
-  return `<div class="margin-notes">${roots.map(n => renderOne(n, 0)).join('')}</div>`;
+// Paragraph notes are collapsed into a single entry, independent of whether
+// they are standalone, linked to a highlight, or replies.
+function paragraphReadingAnnotations(p) {
+  const pid = Number(p.id);
+  return (state.annotations || []).filter(a =>
+    a.anchor_mode !== 'fidelity' && a.paragraph_id != null &&
+    Number(a.paragraph_id) === pid &&
+    (a.type === 'note' || a.type === 'highlight') &&
+    typeof a.text === 'string' && a.text.trim().length > 0);
 }
 
 function renderParagraph(p) {
-  {
-    const pid = p.id;
-    const isBookmarked = state.bookmarks.some(b => b.anchor_mode !== 'fidelity' && b.paragraph_id === pid);
-
-    // Get highlights for this paragraph
-    const paraHighlights = state.annotations.filter(
-      a => a.paragraph_id === pid && a.type === 'highlight'
-    );
-
-    // Determine annotation color bar class
-    const paraAnnots = state.annotations.filter(a => a.paragraph_id === pid);
-    const paraNotes = paraAnnots.filter(a => a.type === 'note');
-    const noteAuthors = paraNotes.length
-      ? (paraNotes.some(a => a.author === '克先生') && paraNotes.some(a => a.author !== '克先生')
-          ? 'notes-both'
-          : paraNotes.some(a => a.author === '克先生') ? 'notes-kieran' : 'notes-reader')
-      : '';
-    let annotClass = '';
-    if (paraAnnots.length > 0) {
-      const hasYinyin = paraAnnots.some(a => a.author !== '克先生');
-      const hasKieran = paraAnnots.some(a => a.author === '克先生');
-      if (hasYinyin && hasKieran) annotClass = 'has-both';
-      else if (hasKieran) annotClass = 'has-kieran';
-      else if (hasYinyin) annotClass = 'has-yinyin';
-    }
-
-    // Render text with inline highlights
-    let textHtml = renderHighlightedText(p.text, paraHighlights);
-
-    // Apply vocab word dotted underlines
-    const vocabWords = (state.vocab || []).filter(v => v.paragraph_id === pid).map(v => v.word);
-    if (vocabWords.length > 0) {
-      textHtml = applyVocabUnderlines(textHtml, vocabWords);
-    }
-
-    const classes = ['paragraph'];
-    if (isBookmarked) classes.push('bookmarked');
-    if (annotClass) classes.push(annotClass);
-
-    return `
-    <div class="${classes.join(' ')}" data-pid="${pid}">
-      <button type="button" class="para-id ${noteAuthors}" onclick="openAnnotPanel(${pid}, null, null)" aria-label="打开第 ${pid} 段批注">
-        <span>¶${pid}</span>${paraNotes.length ? `<em>${paraNotes.length}</em>` : ''}
+  const pid = Number(p.id);
+  const annots = paragraphReadingAnnotations(p);
+  const highlights = annots.filter(a => a.type === 'highlight');
+  const notes = annots.filter(a => a.type === 'note');
+  const bookmark = (state.bookmarks || []).some(b =>
+    b.anchor_mode !== 'fidelity' && b.paragraph_id != null && Number(b.paragraph_id) === pid);
+  const reader = annots.some(a => a.author !== '克先生');
+  const companion = annots.some(a => a.author === '克先生');
+  const markerClass = reader && companion ? 'notes-both' : companion ? 'notes-kieran' : reader ? 'notes-reader' : '';
+  const count = notes.length;
+  const marker = count ? '<em>' + count + '</em>' : highlights.length ? '<i class="para-highlight-dot" aria-hidden="true"></i>' : '';
+  const bookmarkMark = bookmark ? '<i class="para-bookmark-icon" title="书签">' + SVG.bookmarkFill + '</i>' : '';
+  let textHtml = renderHighlightedText(p.text || '', highlights);
+  const vocabWords = (state.vocab || []).filter(v => Number(v.paragraph_id) === pid).map(v => v.word);
+  if (vocabWords.length) textHtml = applyVocabUnderlines(textHtml, vocabWords);
+  return `
+    <div class="paragraph${bookmark ? ' bookmarked' : ''}" data-pid="${pid}">
+      <button type="button" class="para-id ${markerClass}" onclick="openAnnotPanel(${pid}, null, null)" aria-label="打开第 ${pid} 段批注${count ? '，'+count+'条批注' : ''}${highlights.length ? '，有划线' : ''}${bookmark ? '，有书签' : ''}">
+        <span>¶${pid}</span>${marker}${bookmarkMark}
       </button>
       <div class="para-text">${textHtml}</div>
-      ${renderMarginNotes(pid)}
     </div>`;
-  }
 }
 
 // ===== LIVE MARGIN =====
-// 阅读视图里每 3s 拉一次批注；有变化就只重画变了的段落，新长出来的字动一下。
+// 阅读视图里每 3s 拉一次批注；只更新相关段落的标记和划线，不展开批注。
 // 不整页 render()：不打断选区、不跳滚动、不关面板。fidelity 页由 pdf.js 画，这轮不碰。
 const LIVE_MARGIN_MS = 3000;
 let liveMarginBusy = false;
@@ -2202,20 +2167,23 @@ function annotKey(a) { return `${a.id}:${a.type}:${a.author}:${a.text || ''}:${a
 
 function repaintParagraph(pid, newIds) {
   const el = document.querySelector(`.paragraph[data-pid="${pid}"]`);
-  const p = (state.paragraphs || []).find(x => x.id === pid);
+  const p = (state.paragraphs || []).find(x => Number(x.id) === Number(pid));
   if (!el || !p) return;
   const tmp = document.createElement('div');
   tmp.innerHTML = renderParagraph(p);
   const fresh = tmp.firstElementChild;
   el.replaceWith(fresh);
   let i = 0;
-  fresh.querySelectorAll('.margin-note[data-aid], mark.hl[data-annot-ids]').forEach(node => {
+  fresh.querySelectorAll('mark.hl[data-annot-ids]').forEach(node => {
     const ids = node.dataset.aid ? [node.dataset.aid] : (node.dataset.annotIds || '').split(',');
     if (ids.some(id => newIds.has(id))) {
       node.classList.add('ink-in');
       node.style.animationDelay = `${i++ * 140}ms`;
     }
   });
+  if (paragraphReadingAnnotations(p).some(a => newIds.has(a.id))) {
+    fresh.querySelector('.para-id')?.classList.add('annotation-arrived');
+  }
   scheduleScreenReaderClip();
   if (i > 0) {
     fresh.classList.add('margin-wake');
