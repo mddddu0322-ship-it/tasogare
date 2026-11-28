@@ -1558,16 +1558,44 @@ function buildReadingTraceGroups(annotations, fidelity, totalPages) {
   }
   return [...groups.values()].sort((a,b) => a.page - b.page || a.anchor - b.anchor);
 }
-function traceLanes(groups, totalPages) {
-  const lanes = [];
+function traceClusters(groups, totalPages) {
+  // Fixed-width bins keep touch targets separate without adding vertical rows.
+  const bins = new Map();
+  const count = 7;
   for (const g of groups) {
-    // Leave space for a touch target, even at mobile width.
-    const x = totalPages > 1 ? 100 * (g.page - 1) / (totalPages - 1) : 50;
-    let lane = lanes.find(l => x - l[l.length-1].x >= 11);
-    if (!lane) { lane = []; lanes.push(lane); }
-    lane.push({ ...g, x });
+    const x = totalPages > 1 ? Math.max(0,Math.min(100,100*(g.page-1)/(totalPages-1))) : 50;
+    const slot = Math.min(count-1,Math.floor(x/100*count));
+    if (!bins.has(slot)) bins.set(slot,{slot,items:[],count:0});
+    const bin = bins.get(slot);
+    bin.items.push({...g,x});
+    bin.count += g.count;
   }
-  return lanes;
+  return [...bins.values()];
+}
+function pickReadingTrace(role, slot, fidelity) {
+  const book = state.detailBook;
+  if (!book || state.loading || detailTraceBusy) return;
+  const total = book.total_pages || book.page_count || 0;
+  const groups = buildReadingTraceGroups(state.detailAnnotations,fidelity,total).filter(g=>g.role===role);
+  const bin = traceClusters(groups,total).find(b=>b.slot===slot);
+  if (!bin) return;
+  if (bin.items.length===1) {
+    const g=bin.items[0];
+    jumpFromDetailTrace(g.anchor,g.page,fidelity);
+    return;
+  }
+  const existing=document.querySelector('.trace-picker');
+  if (existing) existing.remove();
+  const panel=document.createElement('div');
+  panel.className='trace-picker';
+  const label=role==='reader'?READER_LABEL:KIERAN_LABEL;
+  panel.innerHTML=`<div class="trace-picker-head"><span>${label} · ${bin.count} 条痕迹</span><button type="button" class="trace-picker-close" aria-label="关闭">×</button></div><div class="trace-picker-list">${bin.items.map(g=>`<button type="button" data-anchor="${g.anchor}" data-page="${g.page}"><span>${fidelity?'P.'+g.page:'¶'+g.anchor+' · P.'+g.page}</span><span>${g.count} 条 ${SVG.arrowRight}</span></button>`).join('')}</div>`;
+  panel.querySelector('.trace-picker-close').onclick=()=>panel.remove();
+  panel.querySelectorAll('[data-anchor]').forEach(btn=>btn.onclick=()=>{
+    panel.remove();
+    jumpFromDetailTrace(Number(btn.dataset.anchor),Number(btn.dataset.page),fidelity);
+  });
+  document.querySelector('.trace-inner')?.appendChild(panel);
 }
 function renderReadingTraces(book, currentPage, totalPages) {
   const fid = book.mode === 'fidelity';
@@ -1585,15 +1613,11 @@ function renderReadingTraces(book, currentPage, totalPages) {
   const cursor = (role,page) => page == null ? '' : `<div class="trace-cursor trace-cursor-${role}" style="--trace-x:${pagePosition(page)}%"></div>`;
   const renderRole = role => {
     const list = groups.filter(g => g.role === role);
-    const lanes = traceLanes(list, totalPages);
+    const bins = traceClusters(list, totalPages);
     const label = role === 'reader' ? READER_LABEL : KIERAN_LABEL;
-    return `<div class="trace-role trace-${role}">
-      <div class="trace-legend"><span class="trace-dot"></span>${label}<span class="trace-position">${positionLabel(role)}</span><span class="trace-role-count">${list.reduce((n,g)=>n+g.count,0)} 条</span></div>
-      <div class="trace-lanes">${lanes.length ? lanes.map(lane => `<div class="trace-lane">${lane.map(g => {
-        const name = (fid ? '第'+g.page+'页' : '第'+g.anchor+'段 · 第'+g.page+'页') + ' · '+g.count+'条';
-        return `<button class="trace-mark" type="button" style="--trace-x:${g.x}%" onclick="jumpFromDetailTrace(${g.anchor}, ${g.page}, ${fid})" title="${name}" aria-label="${label}，${name}"><span></span>${g.count>1?`<small>${g.count}</small>`:''}</button>`;
-      }).join('')}</div>`).join('') : '<div class="trace-lane trace-empty"></div>'}</div>
-    </div>`;
+    const legend = `<div class="trace-legend"><span class="trace-dot"></span>${label}<span class="trace-position">${positionLabel(role)}</span><span class="trace-role-count">${list.reduce((n,g)=>n+g.count,0)} 条</span></div>`;
+    const track = `<div class="trace-track">${list.map(g=>`<i class="trace-tick" style="--trace-x:${pagePosition(g.page)}%"></i>`).join('')}${bins.map(bin=>`<button type="button" class="trace-cluster" style="--trace-slot:${bin.slot}" onclick="pickReadingTrace('${role}',${bin.slot},${fid})" aria-label="${label}，${bin.count} 条阅读痕迹，点击定位">${bin.count>1?`<small>${bin.count}</small>`:''}</button>`).join('')}</div>`;
+    return `<div class="trace-role trace-${role}">${role==='reader'?legend+track:track+legend}</div>`;
   };
   return `<section class="annot-card trace-card">
     <div class="annot-card-header"><span class="annot-card-title">共读痕迹</span><span class="annot-card-count">${state.detailAnnotations.length} 条</span></div>
