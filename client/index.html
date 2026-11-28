@@ -58,6 +58,13 @@
     <input type="range" class="fontsize-slider" id="fontsizeSlider" min="15" max="28" value="19" step="1">
     <span class="large-a">A</span>
   </div>
+  <div class="fontsize-panel-header reader-layout-header">
+    <span class="fontsize-panel-label">阅读方式</span>
+    <div class="reader-layout-options" role="group" aria-label="阅读方式">
+      <button type="button" data-layout-choice="scroll" aria-pressed="true">滚动</button>
+      <button type="button" data-layout-choice="screen" aria-pressed="false">翻页</button>
+    </div>
+  </div>
   <div class="fontsize-panel-row" style="margin-top:12px;justify-content:flex-end;">
     <span class="night-label" onclick="toggleNight()">夜间阅读</span>
   </div>

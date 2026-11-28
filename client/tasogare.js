@@ -189,6 +189,19 @@ function saveScroll() {
   if (restoringScroll || state.loading || state.view !== 'reading' || !state.currentBook) return;
   const key = positionKey(state.currentBook.id);
   const saved = readStored(key);
+  if (!isFid()) {
+    const pos = readerFlowPosition();
+    if (!pos) return;
+    const changed = state.currentPage !== pos.page || saved?.page !== pos.page;
+    state.currentPage = pos.page;
+    if (changed) {
+      savePageProgress(pos.scroll);
+      updateReaderFlowControls();
+    } else {
+      writeStored(key, { ...saved, scroll: pos.scroll });
+    }
+    return;
+  }
   if (saved?.page !== state.currentPage) return;
   writeStored(key, { ...saved, scroll: Math.max(0, window.scrollY || 0) });
 }
@@ -198,7 +211,7 @@ function restoreScroll(y) {
   restoringScroll = true;
   const restore = () => {
     if (state.view === 'reading' && state.currentBook?.id === id && state.currentPage === page) {
-      window.scrollTo({ top: y, behavior: 'instant' });
+      window.scrollTo({ top: isFid() ? y : readerFlowOffset(page) + y, behavior: 'instant' });
     }
   };
   restore();
@@ -207,6 +220,7 @@ function restoreScroll(y) {
     restore();
     restoringScroll = false;
     saveScroll();
+    scheduleReaderFlow();
   };
   if (isFid()) {
     const stage = document.getElementById('fidWrap');
@@ -217,15 +231,17 @@ function restoreScroll(y) {
     requestAnimationFrame(finish);
   }
 }
+let progressQueue = Promise.resolve();
 async function savePageProgress(scroll = 0) {
   const book = state.currentBook;
   const page = state.currentPage;
   const key = positionKey(book.id);
   const previous = readStored(key);
-  const pending = !book.first_read_date || book.progress?.page !== page || (previous?.page === page && previous.pending);
+  const pending = !book.first_read_date || book.progress?.page !== page || previous?.page !== page || previous?.pending;
   const saved = { page, scroll, updatedAt: pending ? Date.now() : (Date.parse(book.progress?.updated_at) || Date.now()), pending: !!pending };
   writeStored(key, saved);
   if (!pending) return;
+  const request = async () => {
   try {
     const progress = await api(`/books/${book.id}/progress`, {
       method: 'PUT',
@@ -242,10 +258,15 @@ async function savePageProgress(scroll = 0) {
     // Local checkpoint survives a refresh even if the server request fails.
     console.warn('Reading progress will retry on reopen', e);
   }
+  };
+  const next = progressQueue.then(request, request);
+  progressQueue = next.catch(() => {});
+  return next;
 }
 let bookmarkControlFrame = 0;
 window.addEventListener('scroll', () => {
   saveScroll();
+  scheduleReaderFlow();
   if (state.view !== 'reading' || bookmarkControlFrame) return;
   bookmarkControlFrame = requestAnimationFrame(() => {
     bookmarkControlFrame = 0;
@@ -379,12 +400,23 @@ async function openBook(id, bookmarkTarget = null, readerChromeVisible = true) {
 
 async function loadPage(scroll = 0) {
   if (isFid()) {
+    readerFlowPages = new Map();
     state.paragraphs = [];
     state.totalPages = state.currentBook.page_count || 0;
   } else {
     const data = await api(`/books/${state.currentBook.id}/pages/${state.currentPage}`);
-    state.paragraphs = data.paragraphs;
+    readerFlowPages = new Map([[state.currentPage, data.paragraphs || []]]);
+    flowFailures.clear();
     state.totalPages = data.total_pages;
+    // A saved offset near the end of a source page may need the next page's
+    // height to restore precisely, before the browser clamps scrollTop.
+    if (scroll > 0 && state.currentPage < state.totalPages) {
+      try {
+        const next = await api('/books/' + state.currentBook.id + '/pages/' + (state.currentPage + 1));
+        readerFlowPages.set(state.currentPage + 1, next.paragraphs || []);
+      } catch (_) { /* normal background prefetch can retry */ }
+    }
+    state.paragraphs = [...readerFlowPages.values()].flat();
   }
   await savePageProgress(scroll);
 }
@@ -1303,11 +1335,15 @@ function finishReaderTap(gesture) {
   if (!gesture || state.view !== 'reading' || gesture.cancelled || gesture.multiTouch) return;
   if (gesture.duration > READER_TAP_MAX_MS || gesture.moved) return;
   if (Math.abs(window.scrollY - gesture.scrollY) > 4) return;
-  if (!isCentralReaderPoint(gesture.x, gesture.y)) return;
   if (!(gesture.target instanceof Element) || gesture.target.closest(READER_TAP_EXCLUDE)) return;
   if (readerOverlayIsOpen() || Date.now() < readerSelectionGuardUntil) return;
   const selection = window.getSelection?.();
   if (selection && !selection.isCollapsed && selection.toString().trim()) return;
+  if (!isFid() && readerLayout === 'screen' && gesture.y >= window.innerHeight * 0.17 && gesture.y <= window.innerHeight * 0.84) {
+    if (gesture.x < window.innerWidth * 0.12) { turnReaderScreen(-1); return; }
+    if (gesture.x > window.innerWidth * 0.88) { turnReaderScreen(1); return; }
+  }
+  if (!isCentralReaderPoint(gesture.x, gesture.y)) return;
   // PDF annotations are opened by the existing hit-test click handler. A hit is not an immersive-mode tap.
   if (isFid() && gesture.target.closest('#fidStage') && typeof fidHitTest === 'function' &&
       fidHitTest(gesture.x, gesture.y)) return;
@@ -1412,6 +1448,7 @@ function render() {
   syncViewportTheme();
   const app = document.getElementById('app');
   document.body.dataset.view = state.view;
+  applyReaderLayout();
   applyReaderChromeState();
   if (state.nightMode) {
     document.body.classList.add('night-mode');
@@ -1463,6 +1500,7 @@ function render() {
 
   // fidelity：骨架落地后异步画 PDF 页（内部有竞态票据，翻页快也不串页）
   if (state.view === 'reading' && isFid()) fidelityMount();
+  else if (state.view === 'reading') scheduleReaderFlow();
 }
 
 // ===== SHELF =====
@@ -1850,20 +1888,13 @@ function renderReading() {
   <div class="reader-progress"><div class="reader-progress-fill" style="width:${pct}%"></div></div>
   <div class="folio reader-folio fade-in">
     ${state.loading ? '<div class="loading">翻页中…</div>' : renderParagraphs()}
-    <div class="page-nav">
-      <button class="page-nav-btn" onclick="goPage(${state.currentPage - 1})" ${state.currentPage <= 1 ? 'disabled' : ''}>
-        ${SVG.chevronLeft} 上一页
-      </button>
-      <span class="page-nav-center">${state.currentPage} / ${state.totalPages}</span>
-      <button class="page-nav-btn" onclick="goPage(${state.currentPage + 1})" ${state.currentPage >= state.totalPages ? 'disabled' : ''}>
-        下一页 ${SVG.chevronRight}
-      </button>
-    </div>
   </div>
   <div class="reader-bottombar" id="readerBottombar">
     <div class="reader-bottombar-page">
+      ${readerLayout === 'screen' ? '<button type="button" class="screen-turn-btn" onclick="turnReaderScreen(-1)" aria-label="上一屏">' + SVG.chevronLeft + '</button>' : ''}
       <span class="page-slider-label">p.${state.currentPage} / ${state.totalPages}</span>
       <input type="range" class="page-slider" min="1" max="${state.totalPages}" value="${state.currentPage}" oninput="this.previousElementSibling.textContent='p.'+this.value+' / ${state.totalPages}'" onchange="goPage(parseInt(this.value))">
+      ${readerLayout === 'screen' ? '<button type="button" class="screen-turn-btn" onclick="turnReaderScreen(1)" aria-label="下一屏">' + SVG.chevronRight + '</button>' : ''}
     </div>
     <div class="reader-bottombar-icons">
       <button class="bottombar-btn" onclick="toggleTocPanel()" title="目录">
@@ -2073,14 +2104,7 @@ function hideFontsizePanel() {
 }
 
 function renderParagraphs() {
-  if (!state.paragraphs || state.paragraphs.length === 0) {
-    return `<div class="empty-state">
-      <div class="empty-glyph">§</div>
-      <div class="empty-text">这一页没有可显示的正文</div>
-    </div>`;
-  }
-
-  return state.paragraphs.map(renderParagraph).join('');
+  return '<div class="reader-flow">' + [...readerFlowPages.entries()].sort((a,b)=>a[0]-b[0]).map(([page,paras])=>renderFlowPage(page,paras)).join('') + '</div>';
 }
 
 // 页边的字：这一段下面（宽屏时在右侧页边）直接长出两个人的批注，不用点开面板才看得见。
@@ -2554,7 +2578,7 @@ function toggleTocPanel() {
 
 function renderTocPanel(panel) {
   const toc = state.toc || [];
-  const currentParas = state.paragraphs || [];
+  const currentParas = readerFlowPages.get(state.currentPage) || state.paragraphs || [];
   const firstPid = currentParas.length > 0 ? currentParas[0].id : 0;
   const lastPid = currentParas.length > 0 ? currentParas[currentParas.length - 1].id : 0;
 
@@ -2599,10 +2623,13 @@ function initFontsize() {
   }
 
   slider.addEventListener('input', (e) => {
+    const anchor = getReaderAnchor();
     const val = e.target.value;
     document.documentElement.style.setProperty('--reader-font-size', val + 'px');
     if (valueEl) valueEl.textContent = val + 'px';
     localStorage.setItem('tasogare-fontsize', val);
+    restoreReaderAnchor(anchor);
+    scheduleReaderFlow();
   });
 
   // Close font panel when clicking outside
@@ -2652,6 +2679,7 @@ async function init() {
   initSelectionHandler();
   initReaderChromeToggle();
   initFontsize();
+  initReaderFlow();
   initSearch();
   const session = readStored(SESSION_KEY);
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
@@ -2664,6 +2692,243 @@ async function init() {
     try { await openDetail(session.id); if (state.view === 'detail') return; } catch {}
   }
   await loadBooks();
+}
+
+// Continuous reflow reader. Server pages and paragraph IDs remain the canonical anchors.
+let readerLayout = localStorage.getItem('tasogare-reader-layout') === 'screen' ? 'screen' : 'scroll';
+let readerFlowPages = new Map();
+const flowFailures = new Map();
+let flowFrame = 0;
+const flowPending = new Map();
+let screenTurnBusy = false;
+
+function applyReaderLayout() {
+  const active = state.view === 'reading' && !!state.currentBook && !isFid();
+  document.documentElement.dataset.readerLayout = active ? readerLayout : '';
+  document.body.dataset.readerLayout = active ? readerLayout : '';
+  document.querySelectorAll('[data-layout-choice]').forEach(btn => {
+    const selected = btn.dataset.layoutChoice === readerLayout;
+    btn.classList.toggle('active', selected);
+    btn.setAttribute('aria-pressed', String(selected));
+  });
+}
+
+function renderFlowPage(page, paragraphs) {
+  return '<section class="reader-flow-page" data-source-page="' + page + '">' +
+    (paragraphs.length ? paragraphs.map(renderParagraph).join('') : '<div class="flow-empty">此页没有可显示的正文</div>') +
+    '</section>';
+}
+
+function readerFlowElements() {
+  return [...document.querySelectorAll('.reader-flow-page[data-source-page]')];
+}
+
+function readerFlowOffset(page) {
+  const sections = readerFlowElements();
+  const el = sections.find(n => Number(n.dataset.sourcePage) === page);
+  return el && sections.length ? Math.max(0, el.getBoundingClientRect().top - sections[0].getBoundingClientRect().top) : 0;
+}
+
+function readerFlowPosition() {
+  const sections = readerFlowElements();
+  if (!sections.length) return null;
+  const firstTop = sections[0].getBoundingClientRect().top;
+  const scroll = Math.max(0, window.scrollY || 0);
+  let page = Number(sections[0].dataset.sourcePage), offset = 0;
+  for (const section of sections) {
+    const start = section.getBoundingClientRect().top - firstTop;
+    if (start > scroll + 1) break;
+    page = Number(section.dataset.sourcePage);
+    offset = start;
+  }
+  const last = sections[sections.length - 1];
+  if (Number(last.dataset.sourcePage) === state.totalPages &&
+      last.getBoundingClientRect().bottom <= readerViewport().bottom + 1 &&
+      last.getBoundingClientRect().top < readerViewport().bottom) {
+    page = state.totalPages;
+    offset = last.getBoundingClientRect().top - firstTop;
+  }
+  return { page, scroll: Math.max(0, scroll - offset) };
+}
+
+function updateReaderFlowControls() {
+  const bar = document.querySelector('.reader-bottombar');
+  const slider = bar?.querySelector('.page-slider');
+  if (slider && !slider.matches(':active')) {
+    slider.value = state.currentPage;
+    bar.querySelector('.page-slider-label').textContent = 'p.' + state.currentPage + ' / ' + state.totalPages;
+  }
+  const fill = document.querySelector('.reader-progress-fill');
+  if (fill) fill.style.width = Math.round(state.currentPage / Math.max(1,state.totalPages) * 100) + '%';
+}
+
+function getReaderAnchor() {
+  if (state.view !== 'reading' || isFid() || state.loading) return null;
+  const top = readerViewport().top;
+  const el = [...document.querySelectorAll('.reader-flow .paragraph')].find(n => n.getBoundingClientRect().bottom > top);
+  return el ? { pid: el.dataset.pid, y: el.getBoundingClientRect().top } : null;
+}
+
+function restoreReaderAnchor(anchor) {
+  if (!anchor) return;
+  const el = document.querySelector('.reader-flow .paragraph[data-pid="' + anchor.pid + '"]');
+  if (el) window.scrollTo({top: Math.max(0, window.scrollY + el.getBoundingClientRect().top - anchor.y), behavior:'instant'});
+  saveScroll();
+}
+
+function setReaderLayout(mode) {
+  if (!['scroll','screen'].includes(mode) || mode === readerLayout || state.view !== 'reading' || isFid() || state.loading) return;
+  saveScroll();
+  const anchor = getReaderAnchor();
+  readerLayout = mode;
+  localStorage.setItem('tasogare-reader-layout', mode);
+  render();
+  restoreReaderAnchor(anchor);
+  applyReaderLayout();
+}
+
+function readerViewport() {
+  const height = Math.min(window.innerHeight, window.visualViewport?.height || window.innerHeight);
+  if (!state.readerChromeVisible) return { top: 10, bottom: height - 10 };
+  const top = document.querySelector('.reader-topbar')?.offsetHeight || 0;
+  const bar = document.querySelector('.reader-bottombar');
+  const bottom = Math.min(height, bar?.getBoundingClientRect().top ?? height);
+  return { top: top + 8, bottom: Math.max(top + 100, bottom - 8) };
+}
+
+function showFlowRetry(page, flow, prepend) {
+  const old = flow.querySelector('[data-flow-retry="' + page + '"]');
+  if (old) return;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'flow-retry';
+  btn.dataset.flowRetry = page;
+  btn.textContent = '加载正文失败 · 点击重试';
+  btn.onclick = () => { flowFailures.delete(page); btn.remove(); ensureFlowPage(page); };
+  if (prepend) flow.prepend(btn); else flow.append(btn);
+}
+
+async function ensureFlowPage(page) {
+  const pages = readerFlowPages;
+  const book = state.currentBook;
+  const flow = document.querySelector('.reader-flow');
+  if (!flow || !book || state.view !== 'reading' || state.loading || isFid() || page < 1 || page > state.totalPages) return false;
+  if (pages.has(page)) return true;
+  const keys = [...pages.keys()].sort((a,b)=>a-b);
+  if (!keys.length || (page !== keys[0]-1 && page !== keys[keys.length-1]+1)) return false;
+  if (flowFailures.has(page)) {
+    showFlowRetry(page, flow, page < keys[0]);
+    return false;
+  }
+  const pendingKey = book.id + ':' + page;
+  const existing = flowPending.get(pendingKey);
+  if (existing?.pages === pages) return existing.promise;
+  const entry = { pages, promise: null };
+  entry.promise = (async () => {
+    const prepend = page < keys[0];
+    try {
+      const data = await api('/books/' + book.id + '/pages/' + page);
+      if (readerFlowPages !== pages || state.currentBook !== book || state.view !== 'reading' || state.loading) return false;
+      const currentFlow = document.querySelector('.reader-flow');
+      if (!currentFlow) return false;
+      const previousFirst = currentFlow.querySelector('.reader-flow-page');
+      const before = previousFirst?.getBoundingClientRect().top;
+      const paragraphs = data.paragraphs || [];
+      pages.set(page, paragraphs);
+      state.paragraphs = [...pages.entries()].sort((a,b)=>a[0]-b[0]).flatMap(([,p])=>p);
+      const retry = currentFlow.querySelector('[data-flow-retry="' + page + '"]');
+      if (retry) retry.remove();
+      currentFlow.insertAdjacentHTML(prepend ? 'afterbegin' : 'beforeend', renderFlowPage(page, paragraphs));
+      if (prepend && previousFirst && Number.isFinite(before)) {
+        const delta = previousFirst.getBoundingClientRect().top - before;
+        window.scrollTo({top: Math.max(0, window.scrollY + delta), behavior:'instant'});
+      }
+      saveScroll();
+      updateBookmarkControls();
+      scheduleReaderFlow();
+      return true;
+    } catch(e) {
+      if (readerFlowPages === pages && state.currentBook === book && state.view === 'reading') {
+        flowFailures.set(page, true);
+        const currentFlow = document.querySelector('.reader-flow');
+        if (currentFlow) showFlowRetry(page, currentFlow, prepend);
+      }
+      console.warn('Reader page load failed', page, e);
+      return false;
+    } finally {
+      if (flowPending.get(pendingKey) === entry) flowPending.delete(pendingKey);
+    }
+  })();
+  flowPending.set(pendingKey, entry);
+  return entry.promise;
+}
+
+function scheduleReaderFlow() {
+  if (flowFrame || state.view !== 'reading' || !state.currentBook || isFid() || state.loading) return;
+  flowFrame = requestAnimationFrame(() => {
+    flowFrame = 0;
+    if (state.view !== 'reading' || !state.currentBook || isFid() || state.loading || restoringScroll) return;
+    const selection = window.getSelection?.();
+    if (selection && !selection.isCollapsed) return;
+    const sections = readerFlowElements();
+    if (!sections.length) return;
+    const first = sections[0], last = sections[sections.length-1];
+    const viewport = window.innerHeight;
+    if (last.getBoundingClientRect().bottom < viewport * 2.5) ensureFlowPage(Number(last.dataset.sourcePage) + 1);
+    if (first.getBoundingClientRect().top > -viewport * 1.3) ensureFlowPage(Number(first.dataset.sourcePage) - 1);
+  });
+}
+
+async function turnReaderScreen(direction) {
+  if (screenTurnBusy || state.view !== 'reading' || isFid() || readerLayout !== 'screen' || state.loading) return;
+  if (window.getSelection?.() && !window.getSelection().isCollapsed) return;
+  screenTurnBusy = true;
+  const book = state.currentBook;
+  try {
+    const bounds = readerViewport();
+    const sample = document.querySelector('.reader-flow .para-text');
+    const line = sample ? parseFloat(getComputedStyle(sample).lineHeight) : 36;
+    const step = Math.max(80, bounds.bottom - bounds.top - Math.max(24, (Number.isFinite(line) ? line : 36)*1.25));
+    // Load neighboring source pages before turning across their boundaries.
+    for (let i = 0; i < 4; i++) {
+      const sections = readerFlowElements();
+      if (!sections.length) return;
+      const first = sections[0], last = sections[sections.length - 1];
+      if (direction > 0 && last.getBoundingClientRect().bottom < bounds.bottom + step && Number(last.dataset.sourcePage) < state.totalPages) {
+        if (!await ensureFlowPage(Number(last.dataset.sourcePage)+1)) break;
+      } else if (direction < 0 && window.scrollY < step && Number(first.dataset.sourcePage) > 1) {
+        if (!await ensureFlowPage(Number(first.dataset.sourcePage)-1)) break;
+      } else break;
+    }
+    if (state.currentBook !== book || state.view !== 'reading' || readerLayout !== 'screen') return;
+    const last = readerFlowElements().at(-1);
+    const max = last ? Math.max(0, window.scrollY + last.getBoundingClientRect().bottom - bounds.bottom + 12) : 0;
+    const next = Math.max(0, Math.min(max, window.scrollY + direction * step));
+    window.scrollTo({top: next, behavior:'instant'});
+    saveScroll();
+    updateBookmarkControls();
+    scheduleReaderFlow();
+  } finally { screenTurnBusy = false; }
+}
+
+function initReaderFlow() {
+  applyReaderLayout();
+  document.querySelectorAll('[data-layout-choice]').forEach(btn => btn.addEventListener('click', () => setReaderLayout(btn.dataset.layoutChoice)));
+  window.addEventListener('resize', scheduleReaderFlow, { passive:true });
+  document.addEventListener('selectionchange', scheduleReaderFlow);
+  document.addEventListener('keydown', e => {
+    if (state.view !== 'reading' || isFid() || readerLayout !== 'screen' || readerOverlayIsOpen() || e.target.closest?.('input,textarea,button,select,[contenteditable]')) return;
+    if (['ArrowRight','PageDown','ArrowLeft','PageUp'].includes(e.key)) {
+      e.preventDefault();
+      turnReaderScreen(['ArrowRight','PageDown'].includes(e.key) ? 1 : -1);
+    }
+  });
+  const stopManualScroll = e => {
+    if (state.view === 'reading' && !isFid() && readerLayout === 'screen' &&
+        e.target.closest?.('.reader-flow') && !readerOverlayIsOpen() && window.getSelection()?.isCollapsed !== false) e.preventDefault();
+  };
+  document.addEventListener('touchmove', stopManualScroll, { passive:false });
+  document.addEventListener('wheel', stopManualScroll, { passive:false });
 }
 
 init();
