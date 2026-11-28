@@ -1314,8 +1314,18 @@ function setReaderChromeVisible(visible) {
   if (state.view !== 'reading') return;
   const next = !!visible;
   if (state.readerChromeVisible === next) return;
+  const screen = !isFid() && readerLayout === 'screen';
+  const oldTop = screen ? readerViewport().top : 0;
+  const oldY = window.scrollY;
   state.readerChromeVisible = next;
   applyReaderChromeState();
+  if (screen) {
+    const newTop = readerViewport().top;
+    window.scrollTo({top: Math.max(0, oldY + oldTop - newTop), behavior:'instant'});
+    saveScroll();
+    updateBookmarkControls();
+    scheduleReaderFlow();
+  }
   rememberView();
 }
 
@@ -1339,9 +1349,14 @@ function finishReaderTap(gesture) {
   if (readerOverlayIsOpen() || Date.now() < readerSelectionGuardUntil) return;
   const selection = window.getSelection?.();
   if (selection && !selection.isCollapsed && selection.toString().trim()) return;
-  if (!isFid() && readerLayout === 'screen' && gesture.y >= window.innerHeight * 0.17 && gesture.y <= window.innerHeight * 0.84) {
-    if (gesture.x < window.innerWidth * 0.12) { turnReaderScreen(-1); return; }
-    if (gesture.x > window.innerWidth * 0.88) { turnReaderScreen(1); return; }
+  if (!isFid() && readerLayout === 'screen') {
+    const bounds = readerViewport();
+    if (gesture.y >= bounds.top && gesture.y <= bounds.bottom) {
+      if (gesture.x < window.innerWidth * 0.30) { turnReaderScreen(-1); return; }
+      if (gesture.x > window.innerWidth * 0.70) { turnReaderScreen(1); return; }
+      setReaderChromeVisible(!state.readerChromeVisible);
+      return;
+    }
   }
   if (!isCentralReaderPoint(gesture.x, gesture.y)) return;
   // PDF annotations are opened by the existing hit-test click handler. A hit is not an immersive-mode tap.
@@ -1889,12 +1904,14 @@ function renderReading() {
   <div class="folio reader-folio fade-in">
     ${state.loading ? '<div class="loading">翻页中…</div>' : renderParagraphs()}
   </div>
+  ${readerLayout === 'screen' ? `<nav class="reader-screen-turns" aria-label="屏幕翻页">
+    <button type="button" class="screen-turn-btn" onclick="turnReaderScreen(-1)" aria-label="上一屏" title="上一屏">${SVG.chevronLeft}</button>
+    <button type="button" class="screen-turn-btn" onclick="turnReaderScreen(1)" aria-label="下一屏" title="下一屏">${SVG.chevronRight}</button>
+  </nav>` : ''}
   <div class="reader-bottombar" id="readerBottombar">
     <div class="reader-bottombar-page">
-      ${readerLayout === 'screen' ? '<button type="button" class="screen-turn-btn" onclick="turnReaderScreen(-1)" aria-label="上一屏">' + SVG.chevronLeft + '</button>' : ''}
       <span class="page-slider-label">p.${state.currentPage} / ${state.totalPages}</span>
       <input type="range" class="page-slider" min="1" max="${state.totalPages}" value="${state.currentPage}" oninput="this.previousElementSibling.textContent='p.'+this.value+' / ${state.totalPages}'" onchange="goPage(parseInt(this.value))">
-      ${readerLayout === 'screen' ? '<button type="button" class="screen-turn-btn" onclick="turnReaderScreen(1)" aria-label="下一屏">' + SVG.chevronRight + '</button>' : ''}
     </div>
     <div class="reader-bottombar-icons">
       <button class="bottombar-btn" onclick="toggleTocPanel()" title="目录">
@@ -2789,11 +2806,17 @@ function setReaderLayout(mode) {
 
 function readerViewport() {
   const height = Math.min(window.innerHeight, window.visualViewport?.height || window.innerHeight);
-  if (!state.readerChromeVisible) return { top: 10, bottom: height - 10 };
-  const top = document.querySelector('.reader-topbar')?.offsetHeight || 0;
+  const rootStyle = getComputedStyle(document.documentElement);
+  const safeTop = parseFloat(rootStyle.getPropertyValue('--reader-safe-top')) || 0;
+  const safeBottom = parseFloat(rootStyle.getPropertyValue('--reader-safe-bottom')) || 0;
+  if (!state.readerChromeVisible) return { top: safeTop + 10, bottom: Math.max(safeTop + 30, height - safeBottom - 10) };
+  const top = Math.max(safeTop, document.querySelector('.reader-topbar')?.offsetHeight || 0);
   const bar = document.querySelector('.reader-bottombar');
-  const bottom = Math.min(height, bar?.getBoundingClientRect().top ?? height);
-  return { top: top + 8, bottom: Math.max(top + 100, bottom - 8) };
+  // Layout dimensions stay stable while the bars animate in/out. Do not read
+  // the transformed bottom-bar rectangle during its transition.
+  const barBottom = bar ? (parseFloat(getComputedStyle(bar).bottom) || 0) : 0;
+  const bottom = Math.min(height - safeBottom, window.innerHeight - (bar?.offsetHeight || 0) - barBottom);
+  return { top: top + 8, bottom: Math.max(top + 28, bottom - 8) };
 }
 
 function showFlowRetry(page, flow, prepend) {
@@ -2881,14 +2904,14 @@ function scheduleReaderFlow() {
 
 async function turnReaderScreen(direction) {
   if (screenTurnBusy || state.view !== 'reading' || isFid() || readerLayout !== 'screen' || state.loading) return;
-  if (window.getSelection?.() && !window.getSelection().isCollapsed) return;
+  if (readerOverlayIsOpen() || (window.getSelection?.() && !window.getSelection().isCollapsed)) return;
   screenTurnBusy = true;
   const book = state.currentBook;
   try {
     const bounds = readerViewport();
     const sample = document.querySelector('.reader-flow .para-text');
     const line = sample ? parseFloat(getComputedStyle(sample).lineHeight) : 36;
-    const step = Math.max(80, bounds.bottom - bounds.top - Math.max(24, (Number.isFinite(line) ? line : 36)*1.25));
+    const step = Math.max(1, bounds.bottom - bounds.top - Math.max(24, (Number.isFinite(line) ? line : 36)*1.25));
     // Load neighboring source pages before turning across their boundaries.
     for (let i = 0; i < 4; i++) {
       const sections = readerFlowElements();
@@ -2900,7 +2923,7 @@ async function turnReaderScreen(direction) {
         if (!await ensureFlowPage(Number(first.dataset.sourcePage)-1)) break;
       } else break;
     }
-    if (state.currentBook !== book || state.view !== 'reading' || readerLayout !== 'screen') return;
+    if (state.currentBook !== book || state.view !== 'reading' || readerLayout !== 'screen' || readerOverlayIsOpen()) return;
     const last = readerFlowElements().at(-1);
     const max = last ? Math.max(0, window.scrollY + last.getBoundingClientRect().bottom - bounds.bottom + 12) : 0;
     const next = Math.max(0, Math.min(max, window.scrollY + direction * step));

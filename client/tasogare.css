@@ -3250,3 +3250,46 @@ button.overview-jump:focus-visible { color: var(--ink1); }
 .screen-turn-btn svg { width: 14px; height: 14px; }
 html[data-reader-layout="screen"], body[data-reader-layout="screen"] { overflow-y: hidden; }
 html[data-reader-layout="screen"] { scrollbar-width: none; }
+
+/* Screen-turn buttons are independent of the immersive toolbars. */
+:root {
+  --reader-safe-top: env(safe-area-inset-top, 0px);
+  --reader-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+.reader-screen-turns {
+  position: fixed;
+  z-index: 41;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: max(0px, env(safe-area-inset-left, 0px)) max(0px, env(safe-area-inset-right, 0px));
+}
+.reader-screen-turns .screen-turn-btn {
+  pointer-events: auto;
+  flex: 0 0 28px;
+  width: 28px;
+  min-width: 28px;
+  min-height: 52px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink3);
+  opacity: .72;
+  -webkit-tap-highlight-color: transparent;
+}
+.reader-screen-turns .screen-turn-btn:focus-visible,
+.reader-screen-turns .screen-turn-btn:hover { opacity: 1; color: var(--jade); }
+.reader-screen-turns .screen-turn-btn svg { width: 17px; height: 17px; }
+body[data-reader-layout="screen"] .folio.reader-folio:not(.fid-folio) {
+  padding-top: max(66px, calc(66px + env(safe-area-inset-top, 0px)));
+  padding-bottom: max(180px, calc(160px + env(safe-area-inset-bottom, 0px)));
+}
+@media (max-width: 600px) {
+  body[data-reader-layout="screen"] .folio.reader-folio:not(.fid-folio) {
+    padding-inline: max(36px, env(safe-area-inset-left, 0px)) max(30px, env(safe-area-inset-right, 0px));
+  }
+  body[data-reader-layout="screen"] .paragraph .para-id { left: -9px; width: 24px; }
+}
