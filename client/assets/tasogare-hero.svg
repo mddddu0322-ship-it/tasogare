@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" role="img" aria-label="淡墨远山与落日">
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f1ede4"/>
+      <stop offset=".58" stop-color="#ece7dc"/>
+      <stop offset="1" stop-color="#ddd9cf"/>
+    </linearGradient>
+    <linearGradient id="far" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#b9bdb2" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#a7ada1" stop-opacity=".18"/>
+    </linearGradient>
+    <linearGradient id="middle" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#899487" stop-opacity=".52"/>
+      <stop offset="1" stop-color="#748074" stop-opacity=".30"/>
+    </linearGradient>
+    <linearGradient id="near" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#596657" stop-opacity=".68"/>
+      <stop offset="1" stop-color="#4b574b" stop-opacity=".44"/>
+    </linearGradient>
+    <filter id="soft" x="-10%" y="-20%" width="120%" height="150%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".55" numOctaves="3" seed="17"/>
+      <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 .055 0"/>
+    </filter>
+  </defs>
+  <rect width="1600" height="900" fill="url(#paper)"/>
+  <circle cx="1224" cy="250" r="132" fill="#c79478" opacity=".48"/>
+  <path d="M500 652c148-78 244-112 346-101 89 10 139 56 229 59 112 4 184-93 286-111 88-15 158 16 239 70v331H500z" fill="url(#far)" filter="url(#soft)"/>
+  <path d="M696 713c107-52 195-92 294-79 74 9 125 53 206 48 96-6 159-105 254-125 52-11 101 0 150 24v319H696z" fill="url(#middle)" filter="url(#soft)"/>
+  <path d="M902 778c98-42 166-53 240-35 78 19 126 16 191-24 83-52 164-59 267-9v190H902z" fill="url(#near)" filter="url(#soft)"/>
+  <path d="M696 715c129-62 230-101 332-76 79 20 124 48 195 35" fill="none" stroke="#727d70" stroke-width="2" opacity=".18"/>
+  <rect width="1600" height="900" filter="url(#grain)" opacity=".75"/>
+</svg>
