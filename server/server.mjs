@@ -35,7 +35,12 @@ const WORDS_DIR = resolve(DATA_DIR, "words");
 // InKieran 事件推送（不设 = 关闭；fire-and-forget，永不阻塞主流程）
 const INKIERAN_PUSH_URL = process.env.INKIERAN_PUSH_URL || "";
 const INKIERAN_PUSH_TOKEN = process.env.INKIERAN_PUSH_TOKEN || "";
+const MOMENTS_EVENT_TOKEN = process.env.MOMENTS_EVENT_TOKEN || "";
 const TARGET_CHARS = 800;
+
+if (MOMENTS_EVENT_TOKEN && MOMENTS_EVENT_TOKEN.length < 32) {
+  throw Error("MOMENTS_EVENT_TOKEN must contain at least 32 characters");
+}
 
 [DATA_DIR, UPLOAD_DIR, PDF_DIR, WORDS_DIR].forEach(d => { if (!existsSync(d)) mkdirSync(d, { recursive: true }); });
 
@@ -920,6 +925,11 @@ if (AUTH_KEY) {
         req.path === "/authorize" || req.path === "/token" || req.path === "/register") {
       return next();
     }
+    if (req.path === "/api/internal/moments-event") {
+      const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+      if (MOMENTS_EVENT_TOKEN && safeEqual(token, MOMENTS_EVENT_TOKEN)) return next();
+      return res.status(401).json({ error: "unauthorized" });
+    }
     // 服务间通道：backend 轮询 /api/reading-status 带 Bearer <AUTH_KEY>（同 .env 值）
     const auth = req.headers.authorization || "";
     if (auth.startsWith("Bearer ") && safeEqual(auth.slice(7), AUTH_KEY)) return next();
@@ -1081,6 +1091,41 @@ app.post("/api/upload-book", upload.single("file"), async (req, res) => {
 });
 
 app.use(express.json({ limit: "10mb" }));
+
+app.post("/api/internal/moments-event", (req, res) => {
+  const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  if (!MOMENTS_EVENT_TOKEN || !safeEqual(token, MOMENTS_EVENT_TOKEN)) {
+    return res.status(401).json({ error: "unauthorized" });
+  }
+  const kind = req.body?.kind;
+  const momentId = req.body?.moment_id;
+  const commentId = req.body?.comment_id;
+  const content = String(req.body?.content || "").slice(0, 1200);
+  const createdAt = req.body?.created_at;
+  if (!["moment.created", "moment.comment.created"].includes(kind) ||
+      typeof momentId !== "string" || !/^[a-f0-9-]{36}$/i.test(momentId) ||
+      (kind === "moment.comment.created" && (typeof commentId !== "string" || !/^[a-f0-9-]{36}$/i.test(commentId))) ||
+      typeof createdAt !== "string") {
+    return res.status(400).json({ error: "invalid event" });
+  }
+  const data = {
+    kind,
+    moment_id: momentId,
+    ...(commentId ? { comment_id: commentId } : {}),
+    content,
+    created_at: createdAt,
+  };
+  pushEvent({
+    type: "vocab",
+    author: "音音",
+    book_id: "private-moments",
+    book_title: "朋友圈",
+    annotation_id: commentId || momentId,
+    word: kind,
+    text: JSON.stringify(data),
+  });
+  return res.json({ ok: true });
+});
 
 app.get("/api/books", (req, res) => {
   res.json(listBooks());
